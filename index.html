@@ -83,9 +83,9 @@ details summary{cursor:pointer;color:var(--mute);font-size:15px;padding:6px 0}
   <div class="card">
     <img id="labelImg" alt="Package label">
     <div class="btns">
-      <button class="sec" type="button" id="shareBtn">Send to printer app</button>
+      <button class="sec" type="button" id="shareBtn">Send to printer again</button>
     </div>
-    <p class="hint" id="shareHint">If the button does nothing: press and hold the label, tap <b>Share</b>, then choose <b>FlashLabel Pro</b> (or Save to Photos and open it from FlashLabel Pro).</p>
+    <p class="hint" id="shareHint">If the printer app didn't open: press and hold the label, tap <b>Share</b>, then choose <b>FlashLabel Pro</b> (or Save to Photos and open it from FlashLabel Pro).</p>
   </div>
 </section>
 
@@ -422,27 +422,34 @@ function drawLabel(e){
   return c;
 }
 
-async function showLabel(e){
+// Built without waiting, so the share sheet can open on the same tap.
+function showLabel(e){
   lastShown = e;
   const c = drawLabel(e);
-  $('labelImg').src = c.toDataURL('image/png');
+  const url = c.toDataURL('image/png');
+  $('labelImg').src = url;
   $('labelWrap').style.display = 'block';
   lastFile = null;
   try {
-    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    const bin = atob(url.split(',')[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const safe = String(e.batch).replace(/[^A-Za-z0-9_-]+/g, '_');
-    if (blob) lastFile = new File([blob], 'label-' + safe + '-bag' + e.bag + '-' + e.ts + '.png', {type: 'image/png'});
+    lastFile = new File([bytes], 'label-' + safe + '-bag' + e.bag + '-' + e.ts + '.png', {type: 'image/png'});
   } catch (err) {}
 }
 
-$('shareBtn').addEventListener('click', async () => {
+// Opens the share sheet (pick FlashLabel Pro). Must run straight from a tap.
+function sendToPrinter(){
   if (!lastFile || !navigator.canShare || !navigator.canShare({files: [lastFile]})) {
     $('shareHint').classList.add('warn');
     return;
   }
-  try { await navigator.share({files: [lastFile]}); }
-  catch (err) { if (err && err.name !== 'AbortError') $('shareHint').classList.add('warn'); }
-});
+  navigator.share({files: [lastFile]})
+    .catch(err => { if (err && err.name !== 'AbortError') $('shareHint').classList.add('warn'); });
+}
+
+$('shareBtn').addEventListener('click', sendToPrinter);
 
 // ---------- weight parsing ----------
 // Scales in keyboard mode often type extra text, e.g. "ST,GS,+0001.25 lb" or "1.25 lb".
@@ -488,7 +495,8 @@ $('form').addEventListener('submit', async ev => {
 
   $('weight').value = '';
   $('bag').value = bag + 1; bagEdited = false; $('bagHint').textContent = '';
-  await showLabel(entry);
+  showLabel(entry);
+  sendToPrinter();   // straight to the printer app on the same tap
   renderRecent();
   setStatus('Sending to sheet…', 'warn');
   $('go').disabled = true;
