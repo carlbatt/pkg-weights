@@ -102,10 +102,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:15px;padding:6px 0}
       <label for="size">Label size</label>
       <select id="size">
         <option value="2x1">2 × 1 in</option>
-        <option value="2.25x1.25">2.25 × 1.25 in</option>
-        <option value="3x2">3 × 2 in</option>
-        <option value="4x3">4 × 3 in</option>
-        <option value="4x6">4 × 6 in</option>
+        <option value="4x2">4 × 2 in</option>
       </select>
     </div>
     <div>
@@ -138,7 +135,7 @@ function api(action, extra){
     .then(r => r.json())
     .then(j => { if (!j.ok) throw new Error(j.error || 'Sheet error'); return j.data; });
 }
-const K = {batch:'pw.batch', unit:'pw.unit2', size:'pw.size2', dpi:'pw.dpi2', header:'pw.header', queue:'pw.queue', hist:'pw.hist', bags:'pw.bags', recent:'pw.recent'};
+const K = {batch:'pw.batch', unit:'pw.unit2', size:'pw.size3', dpi:'pw.dpi2', header:'pw.header', queue:'pw.queue', hist:'pw.hist', bags:'pw.bags', recent:'pw.recent'};
 
 const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -159,6 +156,7 @@ const bkey = b => String(b).trim().toUpperCase().replace(/^0+(?=\d)/, '');   // 
 // ---------- setup fields ----------
 $('batch').value = store.get(K.batch, '');
 $('size').value = store.get(K.size, '2x1');
+if (!$('size').value) $('size').value = '2x1';   // unknown saved size -> 2x1
 $('dpi').value = store.get(K.dpi, '300');
 $('header').value = store.get(K.header, '');
 for (const id of ['size','dpi','header']) {
