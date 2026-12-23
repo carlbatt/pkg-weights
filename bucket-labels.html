@@ -19,7 +19,8 @@ h2{font-size:15px;color:var(--mute);font-weight:600;margin:22px 0 8px}
 label{display:block;font-size:14px;color:var(--mute);margin:0 0 4px}
 input,select{width:100%;font:inherit;font-size:20px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 input:focus,select:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
-#bucket{font-size:32px;font-weight:800;text-align:center;padding:8px}
+#bucketSel,#bucket{font-size:30px;font-weight:800;text-align:center;padding:8px}
+#bucket{margin-top:8px}
 #weight{font-size:40px;font-weight:700;text-align:right;padding:10px 14px}
 #brix{font-size:32px;font-weight:700;text-align:center;padding:10px}
 .row{display:grid;gap:10px;margin-top:12px}
@@ -48,8 +49,9 @@ li small{color:var(--mute);grid-column:1/-1}
 
 <form class="card" id="form" autocomplete="off">
   <div>
-    <label for="bucket">Bucket #</label>
-    <input id="bucket" name="bucket" required autocapitalize="characters" spellcheck="false" placeholder="…">
+    <label for="bucketSel">Bucket #</label>
+    <select id="bucketSel"><option value="">Loading buckets…</option></select>
+    <input id="bucket" name="bucket" inputmode="numeric" pattern="[0-9]*" enterkeyhint="next" placeholder="New bucket #" hidden>
     <p class="hint" id="bucketHint"></p>
   </div>
   <div class="row grid2">
@@ -129,7 +131,6 @@ const store = {
 let queue = store.get(K.queue, []);
 let hist = store.get(K.hist, []);
 let lastFile = null, lastShown = null;
-let bucketEdited = false;
 
 // ---------- setup fields ----------
 for (let b = 60; b <= 80; b++) {
@@ -143,28 +144,41 @@ for (const id of ['size','dpi']) $(id).addEventListener('change', () => { store.
 
 function setStatus(msg, cls){ const s = $('status'); s.textContent = msg; s.className = cls || ''; }
 
-// ---------- bucket numbers ----------
-// "143" -> "144"; anything that isn't a plain number is left for the sheet to decide.
-const plusOne = b => /^\d+$/.test(String(b).trim()) ? String(Number(b) + 1) : '';
-function localNext(){
-  let n = store.get(K.next, '');
-  // never go back to a bucket already used on this phone
-  for (const h of hist) { const p = plusOne(h.bucket); if (p && (!n || Number(p) > Number(n))) n = p; }
-  return n;
+// ---------- bucket numbers (next five empty buckets on Inventory) ----------
+const NEW = '__new';
+let newChosen = false;   // true only while "New bucket #" was picked by hand
+let nextList = store.get(K.next, []);
+if (!Array.isArray(nextList)) nextList = [];
+const usedHere = () => new Set(hist.filter(h => h.state !== 'error').map(h => String(h.bucket)));
+function fillBuckets(){
+  const sel = $('bucketSel');
+  const keep = sel.value;
+  const used = usedHere();
+  const list = nextList.filter(b => !used.has(String(b)));
+  sel.textContent = '';
+  for (const b of list) { const o = document.createElement('option'); o.value = b; o.textContent = b; sel.appendChild(o); }
+  const o = document.createElement('option'); o.value = NEW; o.textContent = 'New bucket #…'; sel.appendChild(o);
+  if (newChosen) sel.value = NEW;
+  else if (keep && keep !== NEW && [...sel.options].some(x => x.value === keep)) sel.value = keep;
+  else sel.value = list.length ? list[0] : NEW;
+  showNewBox(false);
 }
-let nextReq = 0;
+function showNewBox(focus){
+  const isNew = $('bucketSel').value === NEW;
+  $('bucket').hidden = !isNew;
+  if (isNew && focus) { $('bucket').value = ''; $('bucket').focus(); }
+}
+$('bucketSel').addEventListener('change', () => { newChosen = $('bucketSel').value === NEW; showNewBox(true); });
+const currentBucket = () => ($('bucketSel').value === NEW ? $('bucket').value : $('bucketSel').value).trim();
+
 function refreshBucket(){
-  if (!bucketEdited) $('bucket').value = $('bucket').value || localNext();
-  const my = ++nextReq;
-  api('next').then(info => {
-    if (my !== nextReq || bucketEdited || queue.length) return;   // waiting entries: keep the phone's own count
-    const loc = localNext();
-    const pick = (loc && /^\d+$/.test(info.bucket) && Number(loc) > Number(info.bucket)) ? loc : info.bucket;
-    $('bucket').value = pick; store.set(K.next, pick);
-    $('bucketHint').textContent = 'Next empty bucket on Inventory.';
+  fillBuckets();
+  return api('next').then(d => {
+    if (!d || !Array.isArray(d.buckets)) return;
+    nextList = d.buckets; store.set(K.next, nextList); fillBuckets();
+    $('bucketHint').textContent = 'Next empty buckets on Inventory.';
   }).catch(err => { if (navigator.onLine) setStatus(KEY ? "Can't reach the sheet: " + err.message : err.message, 'bad'); });
 }
-$('bucket').addEventListener('input', () => { bucketEdited = true; $('bucketHint').textContent = ''; });
 
 const fmtTime = ts => new Date(ts).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
 const fmtLb = w => (Math.round(Number(w) * 100) / 100) + ' lb';
@@ -205,18 +219,10 @@ async function doFlush(){
       try {
         const res = await api('log', {entry});
         queue.shift(); store.set(K.queue, queue);
-        updateHist(entry.id, {state:'sent', row: res.row, err: '', bucket: res.bucket || entry.bucket});
-        if (lastShown && lastShown.id === entry.id) {
-          const changed = res.bucket && res.bucket !== entry.bucket;
-          lastShown.bucket = res.bucket || entry.bucket;
-          lastShown.harvest = res.harvest || ''; lastShown.variety = res.variety || '';
-          showLabel(lastShown);
-          if (changed) setStatus('Bucket ' + entry.bucket + ' was already filled. Logged as bucket ' + res.bucket + ': tap Send to printer for the corrected label.', 'warn');
-        }
-        if (res.next && !queue.length && !bucketEdited) { $('bucket').value = res.next; store.set(K.next, res.next); }
+        updateHist(entry.id, {state:'sent', row: res.row, err: ''});
       } catch (err) {
         const msg = String(err && err.message || err);
-        if (/must be|missing|No empty/i.test(msg)) {
+        if (/must be|missing|already has|No empty/i.test(msg)) {
           queue.shift(); store.set(K.queue, queue);
           updateHist(entry.id, {state:'error', err: msg});
           continue;
@@ -250,8 +256,8 @@ function drawLabel(e){
   const innerW = W - lpad - pad, usableH = H - pad * 2;
   const lw = Math.max(2, Math.round(dpi / 100));
   const rows = [['Bucket #', String(e.bucket), true], ['Brix', String(e.brix)], ['Weight (#)', String(Math.round(Number(e.weight) * 100) / 100)]];
-  if (e.harvest) rows.push(['Harvest', e.harvest]);
-  if (e.variety) rows.push(['Variety', e.variety]);
+  rows.push(['Date', e.dateLabel || '']);
+  rows.push(['Variety', 'Simon']);
   const center = (t, wgt, y, h) => {
     const s = fitFont(ctx, t, wgt, innerW, h * 0.9);
     ctx.textAlign = 'center'; ctx.fillText(t, lpad + innerW / 2, y + (h - s) / 2); ctx.textAlign = 'left';
@@ -333,20 +339,22 @@ $('weight').addEventListener('change', () => { const n = parseWeight($('weight')
 // ---------- submit ----------
 $('form').addEventListener('submit', async ev => {
   ev.preventDefault();
-  const bucket = $('bucket').value.trim();
+  const bucket = currentBucket();
   const weight = parseWeight($('weight').value);
   const brix = Number($('brix').value);
-  if (!bucket) { setStatus('No bucket number yet: check the connection to the sheet.', 'bad'); $('bucket').focus(); return; }
+  if (!bucket) { setStatus('Pick a bucket or type a new bucket number.', 'bad'); if ($('bucketSel').value === NEW) $('bucket').focus(); return; }
   if (!(weight > 0)) { setStatus('Enter a weight above 0.', 'bad'); $('weight').focus(); return; }
-  nextReq++;
+  if (usedHere().has(bucket)) { setStatus('Bucket ' + bucket + ' was already logged on this phone.', 'bad'); return; }
+  const now = new Date(), p2 = n => String(n).padStart(2, '0');
   const entry = {
     id: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)),
-    ts: Date.now(), bucket, weight, brix
+    ts: now.getTime(), bucket, weight, brix,
+    date: now.getFullYear() + '-' + p2(now.getMonth() + 1) + '-' + p2(now.getDate()),
+    dateLabel: (now.getMonth() + 1) + '/' + now.getDate() + '/' + now.getFullYear()
   };
   queue.push(entry); store.set(K.queue, queue);
   hist.unshift(Object.assign({state: 'waiting'}, entry)); hist = hist.slice(0, 100); store.set(K.hist, hist);
-  const nx = plusOne(bucket);
-  $('bucket').value = nx; bucketEdited = false; $('bucketHint').textContent = ''; if (nx) store.set(K.next, nx);
+  newChosen = false; $('bucket').value = ''; $('bucketSel').value = ''; fillBuckets();   // move on to the next bucket in the list
   $('weight').value = '';
   showLabel(entry);
   sendToPrinter();   // straight to the printer app on the same tap
@@ -356,9 +364,10 @@ $('form').addEventListener('submit', async ev => {
   await flush();
   $('go').disabled = false;
   const h = hist.find(x => x.id === entry.id);
-  if (h && h.state === 'sent') { if (!/already filled/.test($('status').textContent)) setStatus('Logged bucket ' + h.bucket + ': ' + fmtLb(weight) + ', ' + brix + ' Brix (Inventory row ' + h.row + ').', 'ok'); }
-  else if (h && h.state === 'error') setStatus('Sheet refused it: ' + h.err, 'bad');
+  if (h && h.state === 'sent') setStatus('Logged bucket ' + bucket + ': ' + fmtLb(weight) + ', ' + brix + ' Brix, ' + entry.dateLabel + ' (Inventory row ' + h.row + ').', 'ok');
+  else if (h && h.state === 'error') { setStatus('Sheet refused it: ' + h.err, 'bad'); fillBuckets(); }
   else setStatus('Saved on this phone. It will go to the sheet when the connection is back.', 'warn');
+  if (!queue.length) refreshBucket();
 });
 
 $('retryBtn').addEventListener('click', async () => { await flush(); if (!queue.length) setStatus('All entries are in the sheet.', 'ok'); });
