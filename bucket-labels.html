@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bucket Labels</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bucket Labels">
+<meta name="theme-color" content="#9a4a12">
+<style>
+:root{color-scheme:light dark;--bg:#f4f1ea;--card:#fff;--ink:#1d1a16;--mute:#6b645a;--line:#ddd6ca;--acc:#9a4a12;--ok:#2f6b2f;--warn:#a35d00;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#171512;--card:#221f1b;--ink:#f2ede4;--mute:#a59d90;--line:#3a352e;--acc:#e08a4a;--ok:#7cc47c;--warn:#f0b05a;--bad:#ff8a80}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:520px;margin:0 auto}
+h1{font-size:26px;margin:18px 0 12px}
+h2{font-size:15px;color:var(--mute);font-weight:600;margin:22px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+label{display:block;font-size:14px;color:var(--mute);margin:0 0 4px}
+select{width:100%;font:inherit;font-size:19px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+select:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button.big{width:100%;margin-top:14px;min-height:58px;border:0;border-radius:12px;background:var(--acc);color:#fff;font:inherit;font-size:20px;font-weight:700}
+button.big:disabled{opacity:.5}
+button.sec{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-weight:600}
+#status{margin-top:10px;font-size:15px;min-height:1.4em}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.meta{margin-top:12px;font-size:15px;color:var(--mute)}
+.meta b{color:var(--ink);font-size:17px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:15px}
+.chip.miss{border-color:var(--bad);color:var(--bad)}
+.hint{font-size:14px;color:var(--mute);margin:8px 0 0}
+#labels{display:none}
+.lab{text-align:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.lab:last-child{border-bottom:0}
+.lab img{max-width:100%;max-height:52vh;border:1px solid var(--line);background:#fff;-webkit-touch-callout:default}
+.btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>Bucket labels</h1>
+
+<div class="card">
+  <label for="orderSel">Order</label>
+  <select id="orderSel"><option value="">Loading orders…</option></select>
+  <div class="meta" id="meta"></div>
+  <button class="big" id="go" type="button" disabled>Make labels &amp; print</button>
+  <div id="status" role="status" aria-live="polite"></div>
+</div>
+
+<section id="labels">
+  <h2 id="labelsHead">Labels</h2>
+  <div class="card">
+    <div class="btns" style="margin-top:0"><button class="sec" type="button" id="shareAll">Send all to printer again</button></div>
+    <div id="labelList"></div>
+    <p class="hint" id="shareHint">If the printer app didn't open: press and hold a label, tap <b>Share</b>, then choose <b>FlashLabel Pro</b> (or <b>Print</b>).</p>
+  </div>
+</section>
+
+<h2>Settings</h2>
+<div class="card">
+  <div class="grid2">
+    <div>
+      <label for="size">Label size</label>
+      <select id="size">
+        <option value="4x6">4 × 6 in</option>
+        <option value="4x3">4 × 3 in</option>
+        <option value="4x2">4 × 2 in</option>
+        <option value="3x2">3 × 2 in</option>
+        <option value="2x1">2 × 1 in</option>
+      </select>
+    </div>
+    <div>
+      <label for="dpi">Printer resolution</label>
+      <select id="dpi">
+        <option value="300">300 dpi</option>
+        <option value="203">203 dpi</option>
+      </select>
+    </div>
+  </div>
+  <div class="btns"><button class="sec" type="button" id="reload">Reload orders from sheet</button></div>
+</div>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+
+// ---------- connection to the Google Sheet (Apps Script web app) ----------
+const API = 'https://script.google.com/macros/s/AKfycbydxlhbFt3cWlMntVgRcT5EZgCUk_8LIPU1EAMigUxaQWXkU90ZNw3iK23lgs5qqIlDQA/exec';
+// The secret key comes from the personal link (#k=...). It is never stored in this file.
+const KEY = (location.hash.match(/[#&]k=([^&]+)/) || [])[1] || '';
+function api(action, extra){
+  if (!KEY) return Promise.reject(new Error('Open this page from your personal link (it ends in #k=...).'));
+  const q = JSON.stringify(Object.assign({key: decodeURIComponent(KEY), action}, extra || {}));
+  return fetch(API + '?api=1&q=' + encodeURIComponent(q), {cache: 'no-store'})
+    .then(r => r.json())
+    .then(j => { if (!j.ok) throw new Error(j.error || 'Sheet error'); return j.data; });
+}
+
+const K = {size:'bl.size', dpi:'bl.dpi', orders:'bl.orders', sel:'bl.sel'};
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+
+$('size').value = store.get(K.size, '4x6');
+$('dpi').value = store.get(K.dpi, '300');
+for (const id of ['size','dpi']) $(id).addEventListener('change', () => { store.set(K[id], $(id).value); if (shown) render(shown); });
+
+function setStatus(msg, cls){ const s = $('status'); s.textContent = msg; s.className = cls || ''; }
+
+// ---------- order list ----------
+let orders = store.get(K.orders, []);
+let shown = null;      // order whose labels are on screen
+let files = [];        // PNG files for the share sheet
+const RECENT = 25;     // fulfilled orders kept in the list
+
+const optText = o => o.order + ' · ' + o.customer + ' (' + o.buckets.length + ')';
+function fillOrders(){
+  const sel = $('orderSel');
+  const keep = sel.value || String(store.get(K.sel, ''));
+  sel.textContent = '';
+  const open = orders.filter(o => !/fulfill/i.test(o.status));
+  const done = orders.filter(o => /fulfill/i.test(o.status)).slice(0, RECENT);
+  const group = (title, list) => {
+    if (!list.length) return;
+    const g = document.createElement('optgroup'); g.label = title;
+    for (const o of list) {
+      const op = document.createElement('option');
+      op.value = String(o.row); op.textContent = optText(o); g.appendChild(op);
+    }
+    sel.appendChild(g);
+  };
+  group('Open', open);
+  group('Fulfilled (recent)', done);
+  if (!sel.options.length) {
+    const op = document.createElement('option'); op.value = ''; op.textContent = 'No orders with buckets'; sel.appendChild(op);
+  }
+  if ([...sel.options].some(op => op.value === keep)) sel.value = keep;
+  showMeta();
+}
+const current = () => orders.find(o => String(o.row) === $('orderSel').value) || null;
+
+function showMeta(){
+  const o = current();
+  const m = $('meta');
+  m.textContent = '';
+  $('go').disabled = !o;
+  if (!o) return;
+  const line = document.createElement('div');
+  const b = document.createElement('b'); b.textContent = o.customer;
+  line.append(b, document.createTextNode('  ·  ' + (o.invoice ? o.invoice + '  ·  ' : '') + (o.status || '') + (o.date ? '  ·  ' + o.date : '')));
+  const chips = document.createElement('div'); chips.className = 'chips';
+  for (const x of o.buckets) {
+    const c = document.createElement('span');
+    c.className = 'chip' + (x.found ? '' : ' miss');
+    c.textContent = x.bucket;
+    if (!x.found) c.title = 'Not on Inventory';
+    chips.appendChild(c);
+  }
+  m.append(line, chips);
+  const miss = o.buckets.filter(x => !x.found).map(x => x.bucket);
+  if (miss.length) {
+    const w = document.createElement('div'); w.className = 'bad';
+    w.textContent = 'Not on Inventory: ' + miss.join(', ') + ' (label will print without details)';
+    m.appendChild(w);
+  }
+  $('go').textContent = 'Make ' + o.buckets.length + ' label' + (o.buckets.length > 1 ? 's' : '') + ' & print';
+}
+$('orderSel').addEventListener('change', () => { store.set(K.sel, $('orderSel').value); showMeta(); setStatus(''); });
+
+function loadOrders(quiet){
+  return api('orders').then(list => {
+    if (!Array.isArray(list)) return;
+    orders = list; store.set(K.orders, list); fillOrders();
+    if (!quiet) setStatus('');
+  }).catch(err => { if (!quiet || !orders.length) setStatus(KEY ? "Can't reach the sheet: " + err.message : err.message, 'bad'); });
+}
+
+// ---------- label drawing ----------
+function fitFont(ctx, text, weight, maxW, maxH){
+  let size = Math.max(6, Math.floor(maxH));
+  ctx.font = weight + ' ' + size + 'px -apple-system, Helvetica, Arial, sans-serif';
+  const w = ctx.measureText(text).width;
+  if (w > maxW) size = Math.max(6, Math.floor(size * maxW / w));
+  ctx.font = weight + ' ' + size + 'px -apple-system, Helvetica, Arial, sans-serif';
+  return size;
+}
+
+function fields(o, x){
+  return [
+    ['Order', o.order],
+    ['Customer', o.customer],
+    ['Bucket #', x.bucket, true],
+    ['Harvest', x.harvest],
+    ['Batch', x.batch],
+    ['Brix', x.brix],
+    ['Weight (#)', x.weight],
+    ['Variety', x.variety],
+  ];
+}
+
+function drawLabel(o, x, i, n){
+  const [wIn, hIn] = $('size').value.split('x').map(Number);
+  const dpi = Number($('dpi').value);
+  const W = Math.round(wIn * dpi), H = Math.round(hIn * dpi);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#000'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+
+  const pad = Math.round(Math.min(W, H) * 0.05);
+  const lpad = pad + Math.round(0.1 * dpi);   // extra 0.1 in on the left, as on the koji labels
+  const innerW = W - lpad - pad;
+  const lw = Math.max(2, Math.round(dpi / 100));
+  const f = fields(o, x);
+  const foot = (i + 1) + ' of ' + n;
+  const center = (t, wgt, y, h) => {
+    const s = fitFont(ctx, t, wgt, innerW, h * 0.9);
+    ctx.textAlign = 'center'; ctx.fillText(t, lpad + innerW / 2, y + (h - s) / 2); ctx.textAlign = 'left';
+  };
+  // one key/value row; the bucket # row is drawn larger
+  const kv = (k, v, big, x0, y, w, h) => {
+    const kw = w * 0.42;
+    const ks = fitFont(ctx, k, '600', kw - pad / 2, h * 0.55);
+    ctx.fillText(k, x0, y + (h - ks) / 2);
+    const vs = fitFont(ctx, String(v || ''), big ? '800' : '700', w - kw, h * (big ? 0.88 : 0.66));
+    ctx.fillText(String(v || ''), x0 + kw, y + (h - vs) / 2);
+    ctx.fillRect(x0, y + h - lw / 2, w, Math.max(1, Math.round(lw / 2)));
+  };
+
+  const usableH = H - pad * 2;
+  if (H >= W * 0.9) {
+    // Tall label (4 x 6 in): everything stacked, like the Bucket label tab.
+    let y = pad;
+    const brandH = usableH * 0.10, prodH = usableH * 0.07, footH = usableH * 0.05;
+    center('Empire Syrups', '800', y, brandH); y += brandH;
+    center('Sorghum Syrup', '600', y, prodH); y += prodH;
+    ctx.fillRect(lpad, y + usableH * 0.01, innerW, lw); y += usableH * 0.03;
+    const units = f.reduce((s, r) => s + (r[2] ? 1.6 : 1), 0);
+    const rowH = (usableH - brandH - prodH - usableH * 0.03 - footH) / units;
+    for (const r of f) { const h = rowH * (r[2] ? 1.6 : 1); kv(r[0], r[1], r[2], lpad, y, innerW, h); y += h; }
+    ctx.textAlign = 'right'; fitFont(ctx, foot, '600', innerW, footH * 0.8);
+    ctx.fillText(foot, lpad + innerW, y + footH * 0.15); ctx.textAlign = 'left';
+    return c;
+  }
+
+  // Wide label (4 x 3, 4 x 2, 3 x 2, 2 x 1): title line, then two columns.
+  let y = pad;
+  const headH = usableH * 0.16;
+  const s = fitFont(ctx, 'Empire Syrups · Sorghum Syrup', '800', innerW * 0.8, headH * 0.85);
+  ctx.fillText('Empire Syrups · Sorghum Syrup', lpad, y + (headH - s) / 2);
+  ctx.textAlign = 'right'; fitFont(ctx, foot, '600', innerW * 0.18, headH * 0.6);
+  ctx.fillText(foot, lpad + innerW, y + headH * 0.25); ctx.textAlign = 'left';
+  y += headH;
+  ctx.fillRect(lpad, y, innerW, lw); y += usableH * 0.03;
+  const gap = pad, colW = (innerW - gap) / 2;
+  const left = [f[2], f[0], f[1], f[7]], right = [f[3], f[4], f[5], f[6]];
+  const bodyH = H - pad - y;
+  const colRows = (list, x0) => {
+    const units = list.reduce((a, r) => a + (r[2] ? 1.5 : 1), 0);
+    let yy = y; const rh = bodyH / units;
+    for (const r of list) { const h = rh * (r[2] ? 1.5 : 1); kv(r[0], r[1], r[2], x0, yy, colW, h); yy += h; }
+  };
+  colRows(left, lpad);
+  colRows(right, lpad + colW + gap);
+  return c;
+}
+
+function toFile(canvas, name){
+  const url = canvas.toDataURL('image/png');
+  const bin = atob(url.split(',')[1]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return {url, file: new File([bytes], name, {type: 'image/png'})};
+}
+
+// Builds every label without waiting, so the share sheet can open on the same tap.
+function render(o){
+  shown = o; files = [];
+  const list = $('labelList'); list.textContent = '';
+  const safe = s => String(s).replace(/[^A-Za-z0-9_-]+/g, '_');
+  o.buckets.forEach((x, i) => {
+    const {url, file} = toFile(drawLabel(o, x, i, o.buckets.length),
+      'bucket-' + safe(o.order) + '-' + safe(x.bucket) + '.png');
+    files.push(file);
+    const d = document.createElement('div'); d.className = 'lab';
+    const img = document.createElement('img'); img.src = url; img.alt = 'Label for bucket ' + x.bucket;
+    const b = document.createElement('div'); b.className = 'btns';
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'sec';
+    btn.textContent = 'Print bucket ' + x.bucket + ' only';
+    btn.addEventListener('click', () => share([file]));
+    b.appendChild(btn);
+    d.append(img, b);
+    list.appendChild(d);
+  });
+  $('labelsHead').textContent = 'Labels — ' + o.order + ' (' + o.buckets.length + ')';
+  $('labels').style.display = 'block';
+}
+
+// Opens the share sheet (pick FlashLabel Pro or Print). Must run straight from a tap.
+function share(fs){
+  if (!fs.length || !navigator.canShare || !navigator.canShare({files: fs})) {
+    $('shareHint').classList.add('warn');
+    return;
+  }
+  navigator.share({files: fs})
+    .catch(err => { if (err && err.name !== 'AbortError') $('shareHint').classList.add('warn'); });
+}
+
+$('go').addEventListener('click', () => {
+  const o = current(); if (!o) return;
+  render(o);
+  share(files);   // straight to the printer app on the same tap
+  setStatus(o.buckets.length + ' label' + (o.buckets.length > 1 ? 's' : '') + ' made for ' + o.order + '.', 'ok');
+  loadOrders(true);   // refresh in the background for next time
+});
+$('shareAll').addEventListener('click', () => share(files));
+$('reload').addEventListener('click', () => { setStatus('Loading…', 'warn'); loadOrders(false).then(() => { if ($('status').textContent === 'Loading…') setStatus('Orders updated.', 'ok'); }); });
+
+fillOrders();
+loadOrders(false);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadOrders(true); });
+}
+</script>
+</body>
+</html>
