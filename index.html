@@ -102,7 +102,10 @@ details summary{cursor:pointer;color:var(--mute);font-size:15px;padding:6px 0}
       <label for="size">Label size</label>
       <select id="size">
         <option value="2x1">2 × 1 in</option>
-        <option value="4x2">4 × 2 in</option>
+        <option value="2.25x1.25">2.25 × 1.25 in</option>
+        <option value="3x2">3 × 2 in</option>
+        <option value="4x3">4 × 3 in</option>
+        <option value="4x6">4 × 6 in</option>
       </select>
     </div>
     <div>
@@ -135,7 +138,7 @@ function api(action, extra){
     .then(r => r.json())
     .then(j => { if (!j.ok) throw new Error(j.error || 'Sheet error'); return j.data; });
 }
-const K = {batch:'pw.batch', unit:'pw.unit2', size:'pw.size3', dpi:'pw.dpi2', header:'pw.header', queue:'pw.queue', hist:'pw.hist', bags:'pw.bags', recent:'pw.recent'};
+const K = {batch:'pw.batch', unit:'pw.unit2', size:'pw.size2', dpi:'pw.dpi2', header:'pw.header', queue:'pw.queue', hist:'pw.hist', bags:'pw.bags', recent:'pw.recent'};
 
 const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -156,7 +159,6 @@ const bkey = b => String(b).trim().toUpperCase().replace(/^0+(?=\d)/, '');   // 
 // ---------- setup fields ----------
 $('batch').value = store.get(K.batch, '');
 $('size').value = store.get(K.size, '2x1');
-if (!$('size').value) $('size').value = '2x1';   // unknown saved size -> 2x1
 $('dpi').value = store.get(K.dpi, '300');
 $('header').value = store.get(K.header, '');
 for (const id of ['size','dpi','header']) {
@@ -212,7 +214,20 @@ function lookupInfo(batch){
 
 // ---------- batch dropdown (5 most recent from the Koji data tab) ----------
 const OTHER = '__other';
+// Only batches 148 and up, started within the last 7 days (the sheet checks this too).
+const MIN_BATCH = 148, MAX_AGE_DAYS = 7;
+function freshBatch(b){
+  const n = parseInt(String(b.batch).replace(/\D/g, ''), 10);
+  if (!(n >= MIN_BATCH)) return false;
+  if (!b.date) return false;
+  const p = String(b.date).split('-').map(Number);
+  const d = new Date(p[0], p[1] - 1, p[2]);
+  const cutoff = new Date(); cutoff.setHours(0, 0, 0, 0); cutoff.setDate(cutoff.getDate() - MAX_AGE_DAYS);
+  return d >= cutoff;
+}
+let otherChosen = false;   // true while "Other batch…" is picked by hand
 function fillBatches(list){
+  list = (list || []).filter(freshBatch);
   for (const b of list) batchInfo[bkey(b.batch)] = {substrate: b.substrate || '', strain: b.strain || ''};
   const sel = $('batchSel');
   const cur = $('batch').value.trim();
@@ -226,16 +241,17 @@ function fillBatches(list){
   const o = document.createElement('option'); o.value = OTHER; o.textContent = 'Other batch…'; sel.appendChild(o);
   const match = list.find(b => cur && bkey(b.batch) === bkey(cur));
   if (match) { sel.value = match.batch; $('batch').hidden = true; }
-  else if (cur) { sel.value = OTHER; $('batch').hidden = false; }
+  else if (otherChosen) { sel.value = OTHER; $('batch').hidden = false; }
   else if (list.length) { sel.value = list[0].batch; $('batch').hidden = true; }
   else { sel.value = OTHER; $('batch').hidden = false; }
   if (sel.value !== OTHER) $('batch').value = sel.value;
-  refreshBag();
+  else if (!otherChosen) $('batch').value = '';
+  if (bkey($('batch').value) !== bkey(cur)) refreshBag();   // only reset the bag # if the batch changed
 }
 $('batchSel').addEventListener('change', () => {
   const v = $('batchSel').value;
-  if (v === OTHER) { $('batch').hidden = false; $('batch').value = ''; $('batch').focus(); refreshBag(); return; }
-  $('batch').hidden = true; $('batch').value = v; refreshBag();
+  if (v === OTHER) { otherChosen = true; $('batch').hidden = false; $('batch').value = ''; $('batch').focus(); refreshBag(); return; }
+  otherChosen = false; $('batch').hidden = true; $('batch').value = v; refreshBag();
 });
 function loadBatches(){
   fillBatches(store.get(K.recent, []));   // last known list, so it works offline
@@ -513,6 +529,12 @@ setInterval(() => { if (queue.length) flush(); }, 30000);
 
 renderRecent();
 loadBatches();
+// Keep the batch list current: every 2 minutes, and whenever the page comes back on screen.
+function refreshBatches(){
+  api('recent').then(list => { if (Array.isArray(list)) { store.set(K.recent, list); fillBatches(list); } }).catch(() => {});
+}
+setInterval(() => { if (!document.hidden) refreshBatches(); }, 120000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBatches(); });
 flush();
 }
 </script>
