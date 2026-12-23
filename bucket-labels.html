@@ -110,7 +110,7 @@ li small{color:var(--mute);grid-column:1/-1}
 const $ = id => document.getElementById(id);
 
 // ---------- connection to the Google Sheet (Apps Script web app) ----------
-const API = 'https://script.google.com/macros/s/AKfycbydxlhbFt3cWlMntVgRcT5EZgCUk_8LIPU1EAMigUxaQWXkU90ZNw3iK23lgs5qqIlDQA/exec';
+const API = 'https://script.google.com/macros/s/AKfycbybyvEEjpTcWWH8Fn8puR1rhTYPEuLXtMovqxvCngWpsBjucxB_kFMAcyZc7NAItgmc7A/exec';
 // The secret key comes from the personal link (#k=...). It is never stored in this file.
 const KEY = (location.hash.match(/[#&]k=([^&]+)/) || [])[1] || '';
 function api(action, extra){
