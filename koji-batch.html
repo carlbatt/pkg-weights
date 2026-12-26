@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Koji Batches</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Koji Batch">
+<meta name="theme-color" content="#9a4a12">
+<style>
+:root{color-scheme:light dark;--bg:#f4f1ea;--card:#fff;--ink:#1d1a16;--mute:#6b645a;--line:#ddd6ca;--acc:#9a4a12;--ok:#2f6b2f;--warn:#a35d00;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#171512;--card:#221f1b;--ink:#f2ede4;--mute:#a59d90;--line:#3a352e;--acc:#e08a4a;--ok:#7cc47c;--warn:#f0b05a;--bad:#ff8a80}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:520px;margin:0 auto}
+h1{font-size:26px;margin:18px 0 12px}
+h2{font-size:15px;color:var(--mute);font-weight:600;margin:22px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+label{display:block;font-size:14px;color:var(--mute);margin:0 0 4px}
+input,select{width:100%;font:inherit;font-size:20px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+#batchSel,#batch{font-size:30px;font-weight:800;text-align:center;padding:8px}
+#batch{margin-top:8px}
+#weight{font-size:38px;font-weight:700;text-align:right;padding:10px 14px}
+.row{margin-top:12px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+button.big{width:100%;margin-top:16px;min-height:58px;border:0;border-radius:12px;background:var(--acc);color:#fff;font:inherit;font-size:20px;font-weight:700}
+button.big:disabled{opacity:.5}
+button.sec{min-height:46px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-weight:600}
+#status{margin-top:10px;font-size:15px;min-height:1.4em}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.hint{font-size:14px;color:var(--mute);margin:6px 0 0}
+.btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+li:last-child{border-bottom:0}
+li b{font-size:17px}
+li small{color:var(--mute);grid-column:1/-1}
+</style>
+</head>
+<body>
+<main>
+<h1>New koji batch</h1>
+
+<form class="card" id="form" autocomplete="off">
+  <label for="batchSel">Batch #</label>
+  <select id="batchSel"><option value="">Loading…</option></select>
+  <input id="batch" inputmode="numeric" pattern="[0-9]*" enterkeyhint="next" placeholder="Batch #" hidden>
+  <p class="hint" id="batchHint"></p>
+  <div class="row">
+    <label for="substrate">Substrate</label>
+    <select id="substrate"><option value="">Loading…</option></select>
+  </div>
+  <div class="row">
+    <label for="strain">Koji strain</label>
+    <select id="strain"><option value="">Loading…</option></select>
+  </div>
+  <div class="row">
+    <label for="weight">Weight (g)</label>
+    <input id="weight" inputmode="decimal" enterkeyhint="done" placeholder="0">
+  </div>
+  <button class="big" id="go" type="submit">Log batch</button>
+  <div id="status" role="status" aria-live="polite"></div>
+</form>
+
+<h2>Recent on this phone <span id="pending"></span></h2>
+<div class="card">
+  <ul id="recent"></ul>
+  <div class="btns"><button class="sec" type="button" id="retryBtn" hidden>Send waiting entries now</button></div>
+</div>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+
+// ---------- connection to the koji sheet (Apps Script web app) ----------
+const API = 'https://script.google.com/macros/s/AKfycbxUsRCA_FYBpTIBhSO_iDSEmRyQGrP7pOkZoer5dAEYNTfj6QRKXTldQvg74cdTNoWtOg/exec';
+// The secret key comes from the personal link (#k=...). It is never stored in this file.
+const KEY = (location.hash.match(/[#&]k=([^&]+)/) || [])[1] || '';
+function api(action, extra){
+  if (!KEY) return Promise.reject(new Error('Open this page from your personal link (it ends in #k=...).'));
+  const q = JSON.stringify(Object.assign({key: decodeURIComponent(KEY), action}, extra || {}));
+  return fetch(API + '?api=1&q=' + encodeURIComponent(q), {cache: 'no-store'})
+    .then(r => r.json())
+    .then(j => { if (!j.ok) throw new Error(j.error || 'Sheet error'); return j.data; });
+}
+const K = {lists:'kb.lists', sub:'kb.sub', strain:'kb.strain', queue:'kb.queue', hist:'kb.hist'};
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+let queue = store.get(K.queue, []);
+let hist = store.get(K.hist, []);
+let lists = store.get(K.lists, {next: [], substrates: [], strains: []});
+const bkey = b => String(b).trim().toUpperCase().replace(/^0+(?=\d)/, '');   // 148 and 0148 are the same batch
+function setStatus(msg, cls){ const s = $('status'); s.textContent = msg; s.className = cls || ''; }
+
+// ---------- dropdowns ----------
+function fillSelect(sel, items, saved){
+  const keep = sel.value || saved || '';
+  sel.textContent = '';
+  for (const v of items) { const o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); }
+  if (keep && items.includes(keep)) sel.value = keep;
+}
+const OTHER = '__other';
+let otherChosen = false;
+const usedHere = () => new Set(hist.filter(h => h.state !== 'error').map(h => bkey(h.batch)));
+function fillBatches(){
+  const sel = $('batchSel'), keep = sel.value, used = usedHere();
+  const list = (lists.next || []).filter(b => !used.has(bkey(b)));
+  sel.textContent = '';
+  for (const b of list) { const o = document.createElement('option'); o.value = b; o.textContent = b; sel.appendChild(o); }
+  const o = document.createElement('option'); o.value = OTHER; o.textContent = 'Other batch #…'; sel.appendChild(o);
+  if (otherChosen) sel.value = OTHER;
+  else if (keep && keep !== OTHER && list.includes(keep)) sel.value = keep;
+  else sel.value = list.length ? list[0] : OTHER;
+  $('batch').hidden = sel.value !== OTHER;
+}
+$('batchSel').addEventListener('change', () => {
+  otherChosen = $('batchSel').value === OTHER;
+  $('batch').hidden = !otherChosen;
+  if (otherChosen) { $('batch').value = ''; $('batch').focus(); }
+});
+const currentBatch = () => ($('batchSel').value === OTHER ? $('batch').value : $('batchSel').value).trim();
+function fillAll(){
+  fillBatches();
+  fillSelect($('substrate'), lists.substrates || [], store.get(K.sub, ''));
+  fillSelect($('strain'), lists.strains || [], store.get(K.strain, ''));
+}
+$('substrate').addEventListener('change', () => store.set(K.sub, $('substrate').value));
+$('strain').addEventListener('change', () => store.set(K.strain, $('strain').value));
+
+function loadLists(){
+  fillAll();
+  return api('kbLists').then(d => {
+    if (!d) return;
+    lists = d; store.set(K.lists, d); fillAll();
+    $('batchHint').textContent = 'Next batch numbers on Koji data.';
+  }).catch(err => { if (navigator.onLine) setStatus(KEY ? "Can't reach the sheet: " + err.message : err.message, 'bad'); });
+}
+
+// ---------- recent list ----------
+const fmtTime = ts => new Date(ts).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+function renderRecent(){
+  const ul = $('recent'); ul.textContent = '';
+  if (!hist.length) { const li = document.createElement('li'); li.textContent = 'Nothing logged yet.'; ul.appendChild(li); }
+  for (const h of hist.slice(0, 25)) {
+    const li = document.createElement('li');
+    const left = document.createElement('span');
+    const b = document.createElement('b'); b.textContent = 'Batch ' + h.batch;
+    left.append(b, document.createTextNode('  · ' + h.substrate + ' · ' + h.strain + ' · ' + h.weight + ' g'));
+    const right = document.createElement('span');
+    if (h.state === 'sent') { right.textContent = 'In sheet' + (h.row ? ' (row ' + h.row + ')' : ''); right.className = 'ok'; }
+    else if (h.state === 'error') { right.textContent = 'Not sent'; right.className = 'bad'; }
+    else { right.textContent = 'Waiting'; right.className = 'warn'; }
+    const sm = document.createElement('small'); sm.textContent = fmtTime(h.ts) + (h.code ? ' — ' + h.code : '') + (h.err ? ' — ' + h.err : '');
+    li.append(left, right, sm); ul.appendChild(li);
+  }
+  $('pending').textContent = queue.length ? '(' + queue.length + ' waiting to send)' : '';
+  $('retryBtn').hidden = !queue.length;
+}
+function updateHist(id, patch){ const h = hist.find(x => x.id === id); if (h) Object.assign(h, patch); store.set(K.hist, hist); }
+
+// ---------- sending to the sheet (kept on the phone until it gets through) ----------
+let flushing = null;
+function flush(){
+  if (flushing) return flushing;
+  if (!queue.length) return Promise.resolve();
+  flushing = doFlush().finally(() => { flushing = null; });
+  return flushing;
+}
+async function doFlush(){
+  try {
+    while (queue.length) {
+      const entry = queue[0];
+      try {
+        const res = await api('kbLog', {entry});
+        queue.shift(); store.set(K.queue, queue);
+        updateHist(entry.id, {state:'sent', row: res.row, code: res.code, err: ''});
+      } catch (err) {
+        const msg = String(err && err.message || err);
+        if (/must be|missing|already has|not in column/i.test(msg)) {
+          queue.shift(); store.set(K.queue, queue);
+          updateHist(entry.id, {state:'error', err: msg});
+          continue;
+        }
+        updateHist(entry.id, {state:'waiting', err: navigator.onLine ? msg : 'offline'});
+        break;
+      }
+    }
+  } finally { renderRecent(); }
+}
+
+// ---------- submit ----------
+$('form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const batch = currentBatch();
+  const t = String($('weight').value).replace(',', '.').match(/\d+(?:\.\d+)?|\.\d+/);
+  const weight = t ? Number(t[0]) : NaN;
+  const substrate = $('substrate').value, strain = $('strain').value;
+  if (!batch) { setStatus('Pick a batch or type a batch number.', 'bad'); if ($('batchSel').value === OTHER) $('batch').focus(); return; }
+  if (!substrate) { setStatus('Pick a substrate.', 'bad'); return; }
+  if (!strain) { setStatus('Pick a koji strain.', 'bad'); return; }
+  if (!(weight > 0)) { setStatus('Enter a weight above 0.', 'bad'); $('weight').focus(); return; }
+  if (usedHere().has(bkey(batch))) { setStatus('Batch ' + batch + ' was already logged on this phone.', 'bad'); return; }
+  const now = new Date(), p2 = n => String(n).padStart(2, '0');
+  const entry = {
+    id: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)),
+    ts: now.getTime(), batch, substrate, strain, weight,
+    date: now.getFullYear() + '-' + p2(now.getMonth() + 1) + '-' + p2(now.getDate()),
+    time: p2(now.getHours()) + ':' + p2(now.getMinutes())
+  };
+  queue.push(entry); store.set(K.queue, queue);
+  hist.unshift(Object.assign({state: 'waiting'}, entry)); hist = hist.slice(0, 100); store.set(K.hist, hist);
+  otherChosen = false; $('batch').value = ''; $('batchSel').value = ''; fillBatches();
+  $('weight').value = '';
+  renderRecent();
+  setStatus('Sending to sheet…', 'warn');
+  $('go').disabled = true;
+  await flush();
+  $('go').disabled = false;
+  const h = hist.find(x => x.id === entry.id);
+  if (h && h.state === 'sent') setStatus('Logged batch ' + batch + ': ' + substrate + ', ' + strain + ', ' + weight + ' g (Koji data row ' + h.row + ').', 'ok');
+  else if (h && h.state === 'error') { setStatus('Sheet refused it: ' + h.err, 'bad'); fillBatches(); }
+  else setStatus('Saved on this phone. It will go to the sheet when the connection is back.', 'warn');
+  if (!queue.length) loadLists();
+});
+
+$('retryBtn').addEventListener('click', async () => { await flush(); if (!queue.length) setStatus('All entries are in the sheet.', 'ok'); });
+addEventListener('online', flush);
+setInterval(() => { if (queue.length) flush(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !queue.length) loadLists(); });
+
+renderRecent();
+loadLists();
+flush();
+}
+</script>
+</body>
+</html>
