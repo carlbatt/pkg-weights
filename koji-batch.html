@@ -56,6 +56,10 @@ li small{color:var(--mute);grid-column:1/-1}
     <select id="strain"><option value="">Loading…</option></select>
   </div>
   <div class="row">
+    <label for="time">Time</label>
+    <select id="time"></select>
+  </div>
+  <div class="row">
     <label for="weight">Weight (g)</label>
     <input id="weight" inputmode="decimal" enterkeyhint="done" placeholder="0">
   </div>
@@ -140,6 +144,24 @@ function loadLists(){
   }).catch(err => { if (navigator.onLine) setStatus(KEY ? "Can't reach the sheet: " + err.message : err.message, 'bad'); });
 }
 
+// ---------- time: 30-minute steps, preset to the nearest half hour ----------
+const p2 = n => String(n).padStart(2, '0');
+for (let m = 0; m < 24 * 60; m += 30) {
+  const o = document.createElement('option');
+  o.value = p2(Math.floor(m / 60)) + ':' + p2(m % 60);
+  const h = Math.floor(m / 60), h12 = h % 12 || 12;
+  o.textContent = h12 + ':' + p2(m % 60) + (h < 12 ? ' AM' : ' PM');
+  $('time').appendChild(o);
+}
+let timeTouched = false;
+$('time').addEventListener('change', () => { timeTouched = true; });
+function presetTime(){
+  if (timeTouched) return;
+  const d = new Date(), m = Math.round((d.getHours() * 60 + d.getMinutes()) / 30) * 30 % (24 * 60);
+  $('time').value = p2(Math.floor(m / 60)) + ':' + p2(m % 60);
+}
+presetTime();
+
 // ---------- recent list ----------
 const fmtTime = ts => new Date(ts).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
 function renderRecent(){
@@ -204,17 +226,18 @@ $('form').addEventListener('submit', async ev => {
   if (!strain) { setStatus('Pick a koji strain.', 'bad'); return; }
   if (!(weight > 0)) { setStatus('Enter a weight above 0.', 'bad'); $('weight').focus(); return; }
   if (usedHere().has(bkey(batch))) { setStatus('Batch ' + batch + ' was already logged on this phone.', 'bad'); return; }
-  const now = new Date(), p2 = n => String(n).padStart(2, '0');
+  const now = new Date();
   const entry = {
     id: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)),
     ts: now.getTime(), batch, substrate, strain, weight,
     date: now.getFullYear() + '-' + p2(now.getMonth() + 1) + '-' + p2(now.getDate()),
-    time: p2(now.getHours()) + ':' + p2(now.getMinutes())
+    time: $('time').value
   };
   queue.push(entry); store.set(K.queue, queue);
   hist.unshift(Object.assign({state: 'waiting'}, entry)); hist = hist.slice(0, 100); store.set(K.hist, hist);
   otherChosen = false; $('batch').value = ''; $('batchSel').value = ''; fillBatches();
   $('weight').value = '';
+  timeTouched = false; presetTime();
   renderRecent();
   setStatus('Sending to sheet…', 'warn');
   $('go').disabled = true;
@@ -230,7 +253,7 @@ $('form').addEventListener('submit', async ev => {
 $('retryBtn').addEventListener('click', async () => { await flush(); if (!queue.length) setStatus('All entries are in the sheet.', 'ok'); });
 addEventListener('online', flush);
 setInterval(() => { if (queue.length) flush(); }, 30000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !queue.length) loadLists(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { presetTime(); if (!queue.length) loadLists(); } });
 
 renderRecent();
 loadLists();
