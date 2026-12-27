@@ -52,6 +52,10 @@ li small{color:var(--mute);grid-column:1/-1}
     <select id="substrate"><option value="">Loading…</option></select>
   </div>
   <div class="row">
+    <label for="brand">Brand</label>
+    <select id="brand"><option value="">Loading…</option></select>
+  </div>
+  <div class="row">
     <label for="strain">Koji strain</label>
     <select id="strain"><option value="">Loading…</option></select>
   </div>
@@ -89,7 +93,7 @@ function api(action, extra){
     .then(r => r.json())
     .then(j => { if (!j.ok) throw new Error(j.error || 'Sheet error'); return j.data; });
 }
-const K = {lists:'kb.lists', sub:'kb.sub', strain:'kb.strain', queue:'kb.queue', hist:'kb.hist'};
+const K = {lists:'kb.lists', sub:'kb.sub', brand:'kb.brand', strain:'kb.strain', queue:'kb.queue', hist:'kb.hist'};
 const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
@@ -130,9 +134,11 @@ const currentBatch = () => ($('batchSel').value === OTHER ? $('batch').value : $
 function fillAll(){
   fillBatches();
   fillSelect($('substrate'), lists.substrates || [], store.get(K.sub, ''));
+  fillSelect($('brand'), lists.brands || [], store.get(K.brand, ''));
   fillSelect($('strain'), lists.strains || [], store.get(K.strain, ''));
 }
 $('substrate').addEventListener('change', () => store.set(K.sub, $('substrate').value));
+$('brand').addEventListener('change', () => store.set(K.brand, $('brand').value));
 $('strain').addEventListener('change', () => store.set(K.strain, $('strain').value));
 
 function loadLists(){
@@ -171,7 +177,7 @@ function renderRecent(){
     const li = document.createElement('li');
     const left = document.createElement('span');
     const b = document.createElement('b'); b.textContent = 'Batch ' + h.batch;
-    left.append(b, document.createTextNode('  · ' + h.substrate + ' · ' + h.strain + ' · ' + h.weight + ' g'));
+    left.append(b, document.createTextNode('  · ' + h.substrate + (h.brand ? ' (' + h.brand + ')' : '') + ' · ' + h.strain + ' · ' + h.weight + ' g'));
     const right = document.createElement('span');
     if (h.state === 'sent') { right.textContent = 'In sheet' + (h.row ? ' (row ' + h.row + ')' : ''); right.className = 'ok'; }
     else if (h.state === 'error') { right.textContent = 'Not sent'; right.className = 'bad'; }
@@ -220,16 +226,17 @@ $('form').addEventListener('submit', async ev => {
   const batch = currentBatch();
   const t = String($('weight').value).replace(',', '.').match(/\d+(?:\.\d+)?|\.\d+/);
   const weight = t ? Number(t[0]) : NaN;
-  const substrate = $('substrate').value, strain = $('strain').value;
+  const substrate = $('substrate').value, brand = $('brand').value, strain = $('strain').value;
   if (!batch) { setStatus('Pick a batch or type a batch number.', 'bad'); if ($('batchSel').value === OTHER) $('batch').focus(); return; }
   if (!substrate) { setStatus('Pick a substrate.', 'bad'); return; }
+  if (!brand) { setStatus('Pick a brand.', 'bad'); return; }
   if (!strain) { setStatus('Pick a koji strain.', 'bad'); return; }
   if (!(weight > 0)) { setStatus('Enter a weight above 0.', 'bad'); $('weight').focus(); return; }
   if (usedHere().has(bkey(batch))) { setStatus('Batch ' + batch + ' was already logged on this phone.', 'bad'); return; }
   const now = new Date();
   const entry = {
     id: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)),
-    ts: now.getTime(), batch, substrate, strain, weight,
+    ts: now.getTime(), batch, substrate, brand, strain, weight,
     date: now.getFullYear() + '-' + p2(now.getMonth() + 1) + '-' + p2(now.getDate()),
     time: $('time').value
   };
@@ -244,7 +251,7 @@ $('form').addEventListener('submit', async ev => {
   await flush();
   $('go').disabled = false;
   const h = hist.find(x => x.id === entry.id);
-  if (h && h.state === 'sent') setStatus('Logged batch ' + batch + ': ' + substrate + ', ' + strain + ', ' + weight + ' g (Koji data row ' + h.row + ').', 'ok');
+  if (h && h.state === 'sent') setStatus('Logged batch ' + batch + ': ' + substrate + ', ' + brand + ', ' + strain + ', ' + weight + ' g (Koji data row ' + h.row + ').', 'ok');
   else if (h && h.state === 'error') { setStatus('Sheet refused it: ' + h.err, 'bad'); fillBatches(); }
   else setStatus('Saved on this phone. It will go to the sheet when the connection is back.', 'warn');
   if (!queue.length) loadLists();
