@@ -133,7 +133,11 @@ $('batchSel').addEventListener('change', () => {
 const currentBatch = () => ($('batchSel').value === OTHER ? $('batch').value : $('batchSel').value).trim();
 function fillAll(){
   fillBatches();
-  fillSelect($('substrate'), lists.substrates || [], store.get(K.sub, ''));
+  // Rice, Sorghum and Barley first; the rest in the order of 'Start here'
+  const TOP = ['Rice', 'Sorghum', 'Barley'];
+  const subs = lists.substrates || [];
+  const top = TOP.map(t => subs.find(x => x.toLowerCase() === t.toLowerCase())).filter(Boolean);
+  fillSelect($('substrate'), top.concat(subs.filter(x => !top.includes(x))), store.get(K.sub, ''));
   fillSelect($('brand'), lists.brands || [], store.get(K.brand, ''));
   fillSelect($('strain'), lists.strains || [], store.get(K.strain, ''));
 }
