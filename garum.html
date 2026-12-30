@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Garum / Amino paste</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Garum Wts">
+<meta name="theme-color" content="#5a3a1a">
+<style>
+:root{color-scheme:light dark;--bg:#f4f1ea;--card:#fff;--ink:#1d1a16;--mute:#6b645a;--line:#ddd6ca;--acc:#5a3a1a;--ok:#2f6b2f;--warn:#a35d00;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#171512;--card:#221f1b;--ink:#f2ede4;--mute:#a59d90;--line:#3a352e;--acc:#c98a4e;--ok:#7cc47c;--warn:#f0b05a;--bad:#ff8a80}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:520px;margin:0 auto}
+h1{font-size:24px;margin:16px 0 10px}
+h2{font-size:15px;color:var(--mute);font-weight:600;margin:22px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+label{display:block;font-size:14px;color:var(--mute);margin:0 0 4px}
+select,input{width:100%;font:inherit;font-size:20px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+select:focus,input:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+#batch{margin-top:8px}
+.idline{margin-top:8px;font-size:15px;color:var(--mute)}
+.idline b{color:var(--ink);font-size:20px}
+#weightBox{margin-top:12px;display:flex;align-items:baseline;justify-content:flex-end;gap:8px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:72px}
+#weightVal{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums}
+#weightVal.empty{color:var(--mute)}
+#unitLbl{font-size:22px;color:var(--mute)}
+.keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.keys button{min-height:62px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:inherit;font-size:28px;font-weight:600;touch-action:manipulation}
+.keys button:active{background:var(--line)}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:10px}
+.seg button{flex:1;min-height:48px;border:0;background:var(--bg);color:var(--ink);font:inherit;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--acc);color:#fff}
+button.big{width:100%;margin-top:12px;min-height:58px;border:0;border-radius:12px;background:var(--acc);color:#fff;font:inherit;font-size:20px;font-weight:700}
+button.big:disabled{opacity:.5}
+button.sec{min-height:46px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-weight:600}
+#status{margin-top:10px;font-size:15px;min-height:1.4em}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+#labelWrap{display:none}#labelWrap .card{text-align:center}
+#labelImg{max-width:100%;max-height:60vh;border:1px solid var(--line);background:#fff;-webkit-touch-callout:default}
+.hint{font-size:14px;color:var(--mute);margin:8px 0 0}
+.btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+li:last-child{border-bottom:0}
+li b{font-size:17px}
+li small{color:var(--mute);grid-column:1/-1}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>Garum / Amino paste</h1>
+
+<form class="card" id="form" autocomplete="off">
+  <label for="batchSel">Batch</label>
+  <select id="batchSel"><option value="">Loading batches…</option></select>
+  <input id="batch" autocapitalize="characters" spellcheck="false" placeholder="Type batch #" hidden>
+  <div class="idline">Next ID: <b id="nextId">—</b> <span id="prodTxt"></span></div>
+
+  <div id="weightBox" aria-live="polite"><span id="weightVal" class="empty">0</span><span id="unitLbl">g</span></div>
+  <div class="keys" id="keys">
+    <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+    <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+    <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+    <button type="button" data-k=".">.</button><button type="button" data-k="0">0</button><button type="button" data-k="del" aria-label="Delete">⌫</button>
+  </div>
+  <div class="seg" id="units" role="group" aria-label="Unit">
+    <button type="button" data-u="g">g</button>
+    <button type="button" data-u="kg">kg</button>
+    <button type="button" data-u="lb">lb</button>
+    <button type="button" data-u="oz">oz</button>
+  </div>
+  <button class="big" id="go" type="submit">Log &amp; make label</button>
+  <div id="status" role="status" aria-live="polite"></div>
+</form>
+
+<section id="labelWrap">
+  <h2>Label</h2>
+  <div class="card">
+    <img id="labelImg" alt="Label">
+    <div class="btns"><button class="sec" type="button" id="shareBtn">Send to printer again</button></div>
+    <p class="hint" id="shareHint">If the printer app didn't open: press and hold the label, tap <b>Share</b>, then choose <b>FlashLabel Pro</b>.</p>
+  </div>
+</section>
+
+<h2>Recent on this phone <span id="pending"></span></h2>
+<div class="card">
+  <ul id="recent"></ul>
+  <div class="btns"><button class="sec" type="button" id="retryBtn" hidden>Send waiting entries now</button></div>
+</div>
+
+<h2>Settings</h2>
+<div class="card">
+  <div class="grid2">
+    <div>
+      <label for="size">Label size</label>
+      <select id="size">
+        <option value="2x1">2 × 1 in</option>
+        <option value="4x2">4 × 2 in</option>
+        <option value="2.5x1.5">2.5 × 1.5 in</option>
+        <option value="3x2">3 × 2 in</option>
+        <option value="4x6">4 × 6 in</option>
+      </select>
+    </div>
+    <div>
+      <label for="dpi">Printer resolution</label>
+      <select id="dpi">
+        <option value="300">300 dpi</option>
+        <option value="203">203 dpi</option>
+      </select>
+    </div>
+  </div>
+</div>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const TITLE = 'Garum/Amino paste';
+
+// ---------- connection to the Google Sheet ----------
+const API = 'https://script.google.com/macros/s/AKfycbxUsRCA_FYBpTIBhSO_iDSEmRyQGrP7pOkZoer5dAEYNTfj6QRKXTldQvg74cdTNoWtOg/exec';
+const KEY = (location.hash.match(/[#&]k=([^&]+)/) || [])[1] || '';   // from the personal link; never stored in this file
+function api(action, extra){
+  if (!KEY) return Promise.reject(new Error('Open this page from your personal link (it ends in #k=...).'));
+  const q = JSON.stringify(Object.assign({key: decodeURIComponent(KEY), action}, extra || {}));
+  return fetch(API + '?api=1&q=' + encodeURIComponent(q), {cache: 'no-store'})
+    .then(r => r.json())
+    .then(j => { if (!j.ok) throw new Error(j.error || 'Sheet error'); return j.data; });
+}
+
+// Separate storage from the koji logger (same website).
+const K = {batch:'ga.batch', unit:'ga.unit', size:'ga.size', dpi:'ga.dpi', queue:'ga.queue', hist:'ga.hist', recent:'ga.recent', nums:'ga.nums'};
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+const bkey = b => String(b).trim().toUpperCase().replace(/^0+(?=\d)/, '');
+
+let unit = store.get(K.unit, 'g');
+let queue = store.get(K.queue, []);
+let hist = store.get(K.hist, []);
+let nums = store.get(K.nums, {});      // highest number used per batch on this phone
+let info = {};                          // product per batch
+let lastFile = null, lastShown = null, otherChosen = false;
+let typed = '';                         // weight typed on the keypad
+
+$('size').value = store.get(K.size, '2x1');
+$('dpi').value = store.get(K.dpi, '300');
+for (const id of ['size','dpi']) $(id).addEventListener('change', () => store.set(K[id], $(id).value));
+
+// ---------- keypad ----------
+function paintWeight(){
+  $('weightVal').textContent = typed || '0';
+  $('weightVal').className = typed ? '' : 'empty';
+  $('unitLbl').textContent = unit;
+}
+$('keys').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = b.dataset.k;
+  if (k === 'del') typed = typed.slice(0, -1);
+  else if (k === '.') { if (!typed.includes('.')) typed = (typed || '0') + '.'; }
+  else if (typed.replace('.', '').length < 7) typed = (typed === '0') ? k : typed + k;
+  paintWeight();
+});
+function paintUnits(){ for (const b of $('units').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.u === unit)); paintWeight(); }
+$('units').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; unit = b.dataset.u; store.set(K.unit, unit); paintUnits(); });
+paintUnits();
+
+// ---------- unit IDs (batch-1, batch-2, ...) ----------
+function localNext(batch){
+  const k = bkey(batch); let max = nums[k] || 0;
+  for (const h of hist) if (bkey(h.batch) === k && h.no > max) max = h.no;
+  return max + 1;
+}
+function noteNum(batch, n){ const k = bkey(batch); if (k && n > 0 && !(nums[k] >= n)) { nums[k] = n; store.set(K.nums, nums); } }
+let nextReq = 0, nextNo = 1;
+function showNext(){
+  const batch = $('batch').value.trim();
+  const p = info[bkey(batch)] || {};
+  $('prodTxt').textContent = p.label ? '· ' + p.label : '';
+  if (!batch) { $('nextId').textContent = '—'; return; }
+  nextNo = localNext(batch);
+  $('nextId').textContent = batch + '-' + nextNo;
+  const my = ++nextReq;
+  api('g_next', {batch}).then(n => {
+    if (my !== nextReq) return;
+    nextNo = Math.max(localNext(batch), Number(n) || 1);
+    $('nextId').textContent = batch + '-' + nextNo;
+  }).catch(() => {});
+}
+$('batch').addEventListener('change', showNext);
+
+// ---------- batch dropdown (20 most recent from the garum inventory tab) ----------
+const OTHER = '__other';
+const prodLabel = b => b.substrate || b.product || '';
+function fillBatches(list){
+  for (const b of list) info[bkey(b.batch)] = {label: prodLabel(b)};
+  const sel = $('batchSel'), cur = $('batch').value.trim();
+  sel.textContent = '';
+  for (const b of list) {
+    const o = document.createElement('option'); o.value = b.batch;
+    o.textContent = b.batch + (prodLabel(b) ? ' — ' + prodLabel(b) : '');
+    sel.appendChild(o);
+  }
+  const o = document.createElement('option'); o.value = OTHER; o.textContent = 'Other batch…'; sel.appendChild(o);
+  const match = list.find(b => cur && bkey(b.batch) === bkey(cur));
+  if (match) { sel.value = match.batch; $('batch').hidden = true; }
+  else if (otherChosen) { sel.value = OTHER; $('batch').hidden = false; }
+  else if (list.length) { sel.value = list[0].batch; $('batch').hidden = true; }
+  else { sel.value = OTHER; $('batch').hidden = false; }
+  if (sel.value !== OTHER) $('batch').value = sel.value;
+  else if (!otherChosen) $('batch').value = '';
+  showNext();
+}
+$('batchSel').addEventListener('change', () => {
+  const v = $('batchSel').value;
+  if (v === OTHER) { otherChosen = true; $('batch').hidden = false; $('batch').value = ''; $('batch').focus(); showNext(); return; }
+  otherChosen = false; $('batch').hidden = true; $('batch').value = v; store.set(K.batch, v); showNext();
+});
+function refreshBatches(){
+  return api('g_recent').then(list => { if (Array.isArray(list)) { store.set(K.recent, list); fillBatches(list); } });
+}
+
+function setStatus(msg, cls){ const s = $('status'); s.textContent = msg; s.className = cls || ''; }
+const fmtTime = ts => new Date(ts).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+const fmtWeight = (w, u) => {
+  if (u === 'g') return String(Math.round(Number(w) * 10) / 10) + ' g';
+  return Number(w).toFixed(u === 'kg' ? 3 : 2) + ' ' + u;
+};
+
+// ---------- recent list ----------
+function renderRecent(){
+  const ul = $('recent'); ul.textContent = '';
+  if (!hist.length) { const li = document.createElement('li'); li.textContent = 'Nothing logged yet.'; ul.appendChild(li); }
+  for (const h of hist.slice(0, 25)) {
+    const li = document.createElement('li');
+    const left = document.createElement('span');
+    const b = document.createElement('b'); b.textContent = h.unitId;
+    left.append(b, document.createTextNode('  · ' + fmtWeight(h.weight, h.unit)));
+    const right = document.createElement('span');
+    if (h.state === 'sent') { right.textContent = 'In sheet' + (h.row ? ' (row ' + h.row + ')' : ''); right.className = 'ok'; }
+    else if (h.state === 'error') { right.textContent = 'Not sent'; right.className = 'bad'; }
+    else { right.textContent = 'Waiting'; right.className = 'warn'; }
+    const sm = document.createElement('small'); sm.textContent = fmtTime(h.ts) + (h.err ? ' — ' + h.err : '');
+    li.append(left, right, sm); ul.appendChild(li);
+  }
+  $('pending').textContent = queue.length ? '(' + queue.length + ' waiting to send)' : '';
+  $('retryBtn').hidden = !queue.length;
+}
+function updateHist(id, patch){ const h = hist.find(x => x.id === id); if (h) Object.assign(h, patch); store.set(K.hist, hist); }
+
+// ---------- sending to the sheet ----------
+let flushing = null;
+function flush(){
+  if (flushing) return flushing;
+  if (!queue.length) return Promise.resolve();
+  flushing = doFlush().finally(() => { flushing = null; });
+  return flushing;
+}
+async function doFlush(){
+  try {
+    while (queue.length) {
+      const entry = queue[0];
+      try {
+        const res = await api('g_log', {entry});
+        queue.shift(); store.set(K.queue, queue);
+        const sNo = res && Number(res.no);
+        updateHist(entry.id, {state:'sent', row: res && res.row, err: '', no: sNo || entry.no, unitId: (res && res.unitId) || entry.unitId});
+        if (sNo) {
+          noteNum(entry.batch, sNo);
+          if (sNo !== entry.no && lastShown && lastShown.id === entry.id) {
+            // The sheet gave the next free number (another phone used this one): redraw the label.
+            lastShown.no = sNo; lastShown.unitId = res.unitId; showLabel(lastShown);
+            setStatus('That number was taken — the label is now ' + res.unitId + '. Send it to the printer again.', 'warn');
+          }
+          if (bkey($('batch').value) === bkey(entry.batch)) showNext();
+        }
+      } catch (err) {
+        const msg = String(err && err.message || err);
+        if (/missing|must be a number/i.test(msg)) { queue.shift(); store.set(K.queue, queue); updateHist(entry.id, {state:'error', err: msg}); continue; }
+        updateHist(entry.id, {state:'waiting', err: navigator.onLine ? msg : 'offline'});
+        break;
+      }
+    }
+  } finally { renderRecent(); }
+}
+
+// ---------- label drawing ----------
+function fitFont(ctx, text, weight, maxW, maxH){
+  let size = Math.floor(maxH);
+  ctx.font = weight + ' ' + size + 'px -apple-system, Helvetica, Arial, sans-serif';
+  const w = ctx.measureText(text).width;
+  if (w > maxW) size = Math.floor(size * maxW / w);
+  ctx.font = weight + ' ' + size + 'px -apple-system, Helvetica, Arial, sans-serif';
+  return size;
+}
+function drawLabel(e){
+  const [wIn, hIn] = $('size').value.split('x').map(Number);
+  const dpi = Number($('dpi').value);
+  const W = Math.round(wIn * dpi), H = Math.round(hIn * dpi);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#000'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  const pad = Math.round(Math.min(W, H) * 0.06);
+  const lpad = pad + Math.round(0.1 * dpi);   // extra 0.1 in on the left
+  const innerW = W - lpad - pad, usableH = H - pad * 2;
+  const weightTxt = fmtWeight(e.weight, e.unit);
+  const prodTxt = e.product || '';
+  const stack = (parts, x, y, w, h) => {
+    const scale = h / parts.reduce((s, p) => s + p.frac + p.gapAfter, 0);
+    for (const p of parts) {
+      const boxH = p.frac * scale;
+      const size = fitFont(ctx, p.t, p.wgt, w, boxH * 0.92);
+      ctx.fillText(p.t, x, y + (boxH - size) / 2);
+      y += boxH;
+      if (p.rule) { const lw = Math.max(2, Math.round(dpi / 70)); ctx.fillRect(x, y + p.gapAfter * scale / 2 - lw / 2, w, lw); }
+      y += p.gapAfter * scale;
+    }
+  };
+  if (W > H * 1.4) {
+    // Wide label: title on top, ID left, weight right, product along the bottom.
+    const hh = usableH * 0.22;
+    stack([{t: TITLE, wgt: '800', frac: 1, gapAfter: 0.2, rule: true}], lpad, pad, innerW, hh);
+    const top = pad + hh, bodyH = usableH - hh;
+    const prodH = prodTxt ? bodyH * 0.26 : 0, mainH = bodyH - prodH;
+    const gap = pad, leftW = (innerW - gap) * 0.46, rightW = innerW - gap - leftW;
+    stack([{t: 'ID', wgt: '600', frac: 0.2, gapAfter: 0.03}, {t: e.unitId, wgt: '800', frac: 0.6, gapAfter: 0.1}], lpad, top, leftW, mainH);
+    stack([{t: 'WEIGHT', wgt: '600', frac: 0.2, gapAfter: 0.03}, {t: weightTxt, wgt: '800', frac: 0.6, gapAfter: 0.1}], lpad + leftW + gap, top, rightW, mainH);
+    const lw = Math.max(2, Math.round(dpi / 100));
+    ctx.fillRect(lpad + leftW + gap / 2 - lw / 2, top, lw, mainH * 0.85);
+    if (prodTxt) stack([{t: prodTxt, wgt: '700', frac: 1, gapAfter: 0}], lpad, top + mainH, innerW, prodH);
+    return c;
+  }
+  const parts = [
+    {t: TITLE, wgt: '800', frac: 0.12, gapAfter: 0.05, rule: true},
+    {t: 'ID', wgt: '600', frac: 0.06, gapAfter: 0.01},
+    {t: e.unitId, wgt: '800', frac: 0.2, gapAfter: 0.05},
+    {t: 'WEIGHT', wgt: '600', frac: 0.06, gapAfter: 0.01},
+    {t: weightTxt, wgt: '800', frac: 0.2, gapAfter: 0.05}
+  ];
+  if (prodTxt) parts.push({t: prodTxt, wgt: '700', frac: 0.12, gapAfter: 0});
+  stack(parts, lpad, pad, innerW, usableH);
+  return c;
+}
+// Built without waiting, so the share sheet can open on the same tap.
+function showLabel(e){
+  lastShown = e;
+  const c = drawLabel(e);
+  const url = c.toDataURL('image/png');
+  $('labelImg').src = url; $('labelWrap').style.display = 'block';
+  lastFile = null;
+  try {
+    const bin = atob(url.split(',')[1]); const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    lastFile = new File([bytes], 'garum-' + String(e.unitId).replace(/[^A-Za-z0-9_-]+/g, '_') + '-' + e.ts + '.png', {type: 'image/png'});
+  } catch (err) {}
+}
+function sendToPrinter(){
+  if (!lastFile || !navigator.canShare || !navigator.canShare({files: [lastFile]})) { $('shareHint').classList.add('warn'); return; }
+  navigator.share({files: [lastFile]}).catch(err => { if (err && err.name !== 'AbortError') $('shareHint').classList.add('warn'); });
+}
+$('shareBtn').addEventListener('click', sendToPrinter);
+
+// ---------- submit ----------
+$('form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const batch = $('batch').value.trim();
+  const weight = Number(typed);
+  if (!batch) { setStatus('Choose a batch.', 'bad'); return; }
+  if (!typed || !isFinite(weight) || weight <= 0) { setStatus('Enter a weight above 0 on the keypad.', 'bad'); return; }
+  nextReq++;   // ignore a next-number lookup still in flight
+  const no = Math.max(nextNo, localNext(batch));
+  const entry = {
+    id: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)),
+    ts: Date.now(), batch, no, unitId: batch + '-' + no, weight, unit,
+    product: (info[bkey(batch)] || {}).label || ''
+  };
+  store.set(K.batch, batch);
+  noteNum(batch, no);
+  queue.push(entry); store.set(K.queue, queue);
+  hist.unshift(Object.assign({state: 'waiting'}, entry)); hist = hist.slice(0, 100); store.set(K.hist, hist);
+  typed = ''; paintWeight();
+  showLabel(entry);
+  sendToPrinter();   // straight to the printer app on the same tap
+  nextNo = no + 1; $('nextId').textContent = batch + '-' + nextNo;
+  renderRecent();
+  setStatus('Sending to sheet…', 'warn');
+  $('go').disabled = true;
+  await flush();
+  $('go').disabled = false;
+  const h = hist.find(x => x.id === entry.id);
+  if (h && h.state === 'sent') { if (!/taken/.test($('status').textContent)) setStatus('Logged ' + h.unitId + ', ' + fmtWeight(weight, unit) + ' (sheet row ' + h.row + ').', 'ok'); }
+  else if (h && h.state === 'error') setStatus('Sheet refused it: ' + h.err, 'bad');
+  else setStatus('Saved on this phone. It will go to the sheet when the connection is back.', 'warn');
+});
+
+$('retryBtn').addEventListener('click', async () => { await flush(); if (!queue.length) setStatus('All entries are in the sheet.', 'ok'); });
+addEventListener('online', flush);
+setInterval(() => { if (queue.length) flush(); }, 30000);
+
+// Start: last known list first (works offline), then the live list; keep it current.
+$('batch').value = store.get(K.batch, '');
+fillBatches(store.get(K.recent, []));
+refreshBatches().catch(err => { if (navigator.onLine) setStatus(KEY ? "Can't reach the sheet: " + err.message : err.message, 'bad'); });
+setInterval(() => { if (!document.hidden) refreshBatches().catch(() => {}); }, 120000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBatches().catch(() => {}); });
+renderRecent();
+flush();
+}
+</script>
+</body>
+</html>
