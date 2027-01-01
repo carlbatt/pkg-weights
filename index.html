@@ -54,21 +54,21 @@ details summary{cursor:pointer;color:var(--mute);font-size:15px;padding:6px 0}
     <div>
       <label for="batchSel">Batch number</label>
       <select id="batchSel"><option value="">Loading batches…</option></select>
-      <input id="batch" name="batch" autocapitalize="characters" spellcheck="false" placeholder="Type batch #" hidden>
+      <input id="batch" name="batch" data-pad="int" placeholder="Type batch #" hidden>
     </div>
     <div>
       <label for="bag">Bag #</label>
-      <input id="bag" name="bag" required inputmode="numeric" pattern="[0-9]*" placeholder="1">
+      <input id="bag" name="bag" required data-pad="int" placeholder="1">
     </div>
   </div>
   <p class="hint" id="bagHint"></p>
   <div class="row">
     <div>
       <label for="weight">Weight (g)</label>
-      <input id="weight" name="weight" required inputmode="decimal" enterkeyhint="done" placeholder="0.00">
+      <input id="weight" name="weight" required data-pad="dec" placeholder="0">
     </div>
   </div>
-  <button class="big" id="go" type="submit">Log &amp; make label</button>
+  <button class="big" id="go" type="submit">Log</button>
   <div id="status" role="status" aria-live="polite"></div>
 </form>
 
@@ -176,7 +176,7 @@ function freshBatch(b){
 }
 let otherChosen = false;   // true while "Other batch…" is picked by hand
 function fillBatches(list){
-  list = (list || []).filter(freshBatch);
+  list = (list || []).filter(b => b && b.batch).slice(0, 5);   // last five batches on Koji data
   for (const b of list) batchInfo[bkey(b.batch)] = {substrate: b.substrate || '', strain: b.strain || ''};
   const sel = $('batchSel');
   const cur = $('batch').value.trim();
@@ -462,5 +462,72 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 flush();
 }
 </script>
+<!-- On-screen number pad: opens for any field marked data-pad="int" or data-pad="dec". -->
+<style>
+#numpad{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -6px 20px rgba(0,0,0,.15);padding:8px 12px calc(10px + env(safe-area-inset-bottom));display:none}
+#numpad.open{display:block}
+#numpad .np-head{display:flex;align-items:center;justify-content:space-between;max-width:520px;margin:0 auto 6px;font-size:15px;color:var(--mute)}
+#numpad .np-head b{color:var(--ink);font-size:22px}
+#numpad .np-keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:520px;margin:0 auto}
+#numpad button{min-height:56px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:inherit;font-size:26px;font-weight:600;touch-action:manipulation}
+#numpad button:active{background:var(--line)}
+#numpad button:disabled{opacity:.3}
+#numpad .np-done{min-height:44px;padding:0 18px;font-size:17px;background:var(--acc);color:#fff;border:0}
+input[data-pad].np-active{outline:3px solid var(--acc);outline-offset:1px}
+body.np-open{padding-bottom:330px}
+</style>
+<script>
+{
+  const pad = document.createElement('div');
+  pad.id = 'numpad';
+  pad.innerHTML = '<div class="np-head"><span id="npLabel"></span><b id="npVal"></b><button type="button" class="np-done" data-k="done">Done</button></div>' +
+    '<div class="np-keys">' + ['1','2','3','4','5','6','7','8','9','.','0','del'].map(k =>
+      '<button type="button" data-k="' + k + '"' + (k === 'del' ? ' aria-label="Delete">⌫' : '>' + k) + '</button>').join('') + '</div>';
+  document.body.appendChild(pad);
+  let active = null;
+  const labelFor = el => { const l = el.id && document.querySelector('label[for="' + el.id + '"]'); return l ? l.textContent : ''; };
+  function paint(){
+    if (!active) return;
+    document.getElementById('npVal').textContent = active.value || '0';
+    pad.querySelector('[data-k="."]').disabled = active.dataset.pad !== 'dec';
+  }
+  function open(el){
+    if (active && active !== el) active.classList.remove('np-active');
+    active = el; el.classList.add('np-active');
+    document.getElementById('npLabel').textContent = labelFor(el);
+    pad.classList.add('open'); document.body.classList.add('np-open');
+    paint();
+    setTimeout(() => el.scrollIntoView({block: 'center', behavior: 'smooth'}), 50);
+  }
+  function close(){
+    if (active) { active.classList.remove('np-active'); active.dispatchEvent(new Event('change', {bubbles: true})); active.blur(); }
+    active = null; pad.classList.remove('open'); document.body.classList.remove('np-open');
+  }
+  for (const el of document.querySelectorAll('input[data-pad]')) {
+    el.setAttribute('inputmode', 'none');          // no iPhone keyboard; a scale in keyboard mode can still type here
+    el.setAttribute('autocomplete', 'off');
+    el.addEventListener('focus', () => open(el));
+    el.addEventListener('pointerdown', () => open(el));
+  }
+  pad.addEventListener('pointerdown', e => e.preventDefault());   // keep the field focused
+  pad.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !active) return;
+    const k = b.dataset.k;
+    if (k === 'done') { close(); return; }
+    let v = active.value;
+    if (k === 'del') v = v.slice(0, -1);
+    else if (k === '.') { if (active.dataset.pad === 'dec' && !v.includes('.')) v = (v || '0') + '.'; }
+    else if (v.replace('.', '').length < 8) v = (v === '0') ? k : v + k;
+    active.value = v;
+    active.dispatchEvent(new Event('input', {bubbles: true}));
+    paint();
+  });
+  document.addEventListener('pointerdown', e => {
+    if (active && !pad.contains(e.target) && !e.target.closest('input[data-pad]')) close();
+  });
+  document.addEventListener('submit', () => { if (active) close(); }, true);
+}
+</script>
 </body>
+
 </html>
