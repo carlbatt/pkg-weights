@@ -71,11 +71,6 @@ li small{color:var(--mute);grid-column:1/-1}
   <div id="status" role="status" aria-live="polite"></div>
 </form>
 
-<h2>Recent on this phone <span id="pending"></span></h2>
-<div class="card">
-  <ul id="recent"></ul>
-  <div class="btns"><button class="sec" type="button" id="retryBtn" hidden>Send waiting entries now</button></div>
-</div>
 </main>
 
 <script>
@@ -174,24 +169,7 @@ presetTime();
 
 // ---------- recent list ----------
 const fmtTime = ts => new Date(ts).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
-function renderRecent(){
-  const ul = $('recent'); ul.textContent = '';
-  if (!hist.length) { const li = document.createElement('li'); li.textContent = 'Nothing logged yet.'; ul.appendChild(li); }
-  for (const h of hist.slice(0, 25)) {
-    const li = document.createElement('li');
-    const left = document.createElement('span');
-    const b = document.createElement('b'); b.textContent = 'Batch ' + h.batch;
-    left.append(b, document.createTextNode('  · ' + h.substrate + (h.brand ? ' (' + h.brand + ')' : '') + ' · ' + h.strain + ' · ' + h.weight + ' g'));
-    const right = document.createElement('span');
-    if (h.state === 'sent') { right.textContent = 'In sheet' + (h.row ? ' (row ' + h.row + ')' : ''); right.className = 'ok'; }
-    else if (h.state === 'error') { right.textContent = 'Not sent'; right.className = 'bad'; }
-    else { right.textContent = 'Waiting'; right.className = 'warn'; }
-    const sm = document.createElement('small'); sm.textContent = fmtTime(h.ts) + (h.code ? ' — ' + h.code : '') + (h.err ? ' — ' + h.err : '');
-    li.append(left, right, sm); ul.appendChild(li);
-  }
-  $('pending').textContent = queue.length ? '(' + queue.length + ' waiting to send)' : '';
-  $('retryBtn').hidden = !queue.length;
-}
+function renderRecent(){ }   // recent list removed
 function updateHist(id, patch){ const h = hist.find(x => x.id === id); if (h) Object.assign(h, patch); store.set(K.hist, hist); }
 
 // ---------- sending to the sheet (kept on the phone until it gets through) ----------
@@ -261,7 +239,6 @@ $('form').addEventListener('submit', async ev => {
   if (!queue.length) loadLists();
 });
 
-$('retryBtn').addEventListener('click', async () => { await flush(); if (!queue.length) setStatus('All entries are in the sheet.', 'ok'); });
 addEventListener('online', flush);
 setInterval(() => { if (queue.length) flush(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { presetTime(); if (!queue.length) loadLists(); } });

@@ -65,7 +65,6 @@ li small{color:var(--mute);grid-column:1/-1}
     </div>
   </div>
   <button class="big" id="go" type="submit">Log &amp; make label</button>
-  <button class="print" id="printBtn" type="button" disabled>Send to printer</button>
   <div id="status" role="status" aria-live="polite"></div>
 </form>
 
@@ -77,34 +76,6 @@ li small{color:var(--mute);grid-column:1/-1}
   </div>
 </section>
 
-<h2>Recent on this phone <span id="pending"></span></h2>
-<div class="card">
-  <ul id="recent"></ul>
-  <div class="btns"><button class="sec" type="button" id="retryBtn" hidden>Send waiting entries now</button></div>
-</div>
-
-<h2>Settings</h2>
-<div class="card">
-  <div class="grid2">
-    <div>
-      <label for="size">Label size</label>
-      <select id="size">
-        <option value="4x6">4 × 6 in</option>
-        <option value="4x3">4 × 3 in</option>
-        <option value="4x2">4 × 2 in</option>
-        <option value="3x2">3 × 2 in</option>
-        <option value="2x1">2 × 1 in</option>
-      </select>
-    </div>
-    <div>
-      <label for="dpi">Printer resolution</label>
-      <select id="dpi">
-        <option value="300">300 dpi</option>
-        <option value="203">203 dpi</option>
-      </select>
-    </div>
-  </div>
-</div>
 </main>
 
 <script>
@@ -138,9 +109,7 @@ for (let b = 60; b <= 80; b++) {
 }
 $('brix').value = store.get(K.brix, '75');
 $('brix').addEventListener('change', () => store.set(K.brix, $('brix').value));
-$('size').value = store.get(K.size, '4x6');
-$('dpi').value = store.get(K.dpi, '300');
-for (const id of ['size','dpi']) $(id).addEventListener('change', () => { store.set(K[id], $(id).value); if (lastShown) showLabel(lastShown); });
+const LABEL_SIZE = '4x6', LABEL_DPI = 300;   // fixed: 4 x 6 in label at 300 dpi
 
 function setStatus(msg, cls){ const s = $('status'); s.textContent = msg; s.className = cls || ''; }
 
@@ -184,24 +153,7 @@ const fmtTime = ts => new Date(ts).toLocaleString([], {month:'short', day:'numer
 const fmtLb = w => (Math.round(Number(w) * 100) / 100) + ' lb';
 
 // ---------- recent list ----------
-function renderRecent(){
-  const ul = $('recent'); ul.textContent = '';
-  if (!hist.length) { const li = document.createElement('li'); li.textContent = 'Nothing logged yet.'; ul.appendChild(li); }
-  for (const h of hist.slice(0, 25)) {
-    const li = document.createElement('li');
-    const left = document.createElement('span');
-    const b = document.createElement('b'); b.textContent = 'Bucket ' + h.bucket;
-    left.append(b, document.createTextNode('  · ' + fmtLb(h.weight) + ' · ' + h.brix + ' Brix'));
-    const right = document.createElement('span');
-    if (h.state === 'sent') { right.textContent = 'In sheet' + (h.row ? ' (row ' + h.row + ')' : ''); right.className = 'ok'; }
-    else if (h.state === 'error') { right.textContent = 'Not sent'; right.className = 'bad'; }
-    else { right.textContent = 'Waiting'; right.className = 'warn'; }
-    const sm = document.createElement('small'); sm.textContent = fmtTime(h.ts) + (h.err ? ' — ' + h.err : '');
-    li.append(left, right, sm); ul.appendChild(li);
-  }
-  $('pending').textContent = queue.length ? '(' + queue.length + ' waiting to send)' : '';
-  $('retryBtn').hidden = !queue.length;
-}
+function renderRecent(){ }   // recent list removed
 function updateHist(id, patch){ const h = hist.find(x => x.id === id); if (h) Object.assign(h, patch); store.set(K.hist, hist); }
 
 // ---------- sending to the sheet ----------
@@ -244,8 +196,8 @@ function fitFont(ctx, text, weight, maxW, maxH){
   return size;
 }
 function drawLabel(e){
-  const [wIn, hIn] = $('size').value.split('x').map(Number);
-  const dpi = Number($('dpi').value);
+  const [wIn, hIn] = LABEL_SIZE.split('x').map(Number);
+  const dpi = LABEL_DPI;
   const W = Math.round(wIn * dpi), H = Math.round(hIn * dpi);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
@@ -305,8 +257,6 @@ function showLabel(e){
   const url = drawLabel(e).toDataURL('image/png');
   $('labelImg').src = url;
   $('labelWrap').style.display = 'block';
-  $('printBtn').disabled = false;
-  $('printBtn').textContent = 'Send bucket ' + e.bucket + ' to printer';
   lastFile = null;
   try {
     const bin = atob(url.split(',')[1]);
@@ -321,7 +271,6 @@ function sendToPrinter(){
   if (!lastFile || !navigator.canShare || !navigator.canShare({files: [lastFile]})) { $('shareHint').classList.add('warn'); return; }
   navigator.share({files: [lastFile]}).catch(err => { if (err && err.name !== 'AbortError') $('shareHint').classList.add('warn'); });
 }
-$('printBtn').addEventListener('click', sendToPrinter);
 
 // ---------- weight parsing (scales in keyboard mode type extra text) ----------
 function parseWeight(text){
@@ -370,7 +319,6 @@ $('form').addEventListener('submit', async ev => {
   if (!queue.length) refreshBucket();
 });
 
-$('retryBtn').addEventListener('click', async () => { await flush(); if (!queue.length) setStatus('All entries are in the sheet.', 'ok'); });
 addEventListener('online', flush);
 setInterval(() => { if (queue.length) flush(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !queue.length) refreshBucket(); });
