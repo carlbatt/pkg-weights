@@ -56,7 +56,9 @@ li small{color:var(--mute);grid-column:1/-1}
 <form class="card" id="form" autocomplete="off">
   <label for="batchSel">Batch</label>
   <select id="batchSel"><option value="">Loading batches…</option></select>
-  <input id="batch" autocapitalize="characters" spellcheck="false" placeholder="Type batch #" hidden>
+  <label for="batchManual" style="margin-top:10px">Or type a batch number</label>
+  <input id="batchManual" inputmode="numeric" autocapitalize="characters" spellcheck="false" placeholder="e.g. 64">
+  <input id="batch" type="hidden">
   <div class="idline">Next ID: <b id="nextId">—</b> <span id="prodTxt"></span></div>
 
   <div id="weightBox" aria-live="polite"><span id="weightVal" class="empty">0</span><span id="unitLbl">g</span></div>
@@ -85,34 +87,6 @@ li small{color:var(--mute);grid-column:1/-1}
   </div>
 </section>
 
-<h2>Recent on this phone <span id="pending"></span></h2>
-<div class="card">
-  <ul id="recent"></ul>
-  <div class="btns"><button class="sec" type="button" id="retryBtn" hidden>Send waiting entries now</button></div>
-</div>
-
-<h2>Settings</h2>
-<div class="card">
-  <div class="grid2">
-    <div>
-      <label for="size">Label size</label>
-      <select id="size">
-        <option value="2x1">2 × 1 in</option>
-        <option value="4x2">4 × 2 in</option>
-        <option value="2.5x1.5">2.5 × 1.5 in</option>
-        <option value="3x2">3 × 2 in</option>
-        <option value="4x6">4 × 6 in</option>
-      </select>
-    </div>
-    <div>
-      <label for="dpi">Printer resolution</label>
-      <select id="dpi">
-        <option value="300">300 dpi</option>
-        <option value="203">203 dpi</option>
-      </select>
-    </div>
-  </div>
-</div>
 </main>
 
 <script>
@@ -144,12 +118,10 @@ let queue = store.get(K.queue, []);
 let hist = store.get(K.hist, []);
 let nums = store.get(K.nums, {});      // highest number used per batch on this phone
 let info = {};                          // product per batch
-let lastFile = null, lastShown = null, otherChosen = false;
+let lastFile = null, lastShown = null;
 let typed = '';                         // weight typed on the keypad
 
-$('size').value = store.get(K.size, '2x1');
-$('dpi').value = store.get(K.dpi, '300');
-for (const id of ['size','dpi']) $(id).addEventListener('change', () => store.set(K[id], $(id).value));
+const LABEL_SIZE = '2x1', LABEL_DPI = 300;   // fixed: 2 x 1 in label at 300 dpi
 
 // ---------- keypad ----------
 function paintWeight(){
@@ -194,7 +166,6 @@ function showNext(){
 $('batch').addEventListener('change', showNext);
 
 // ---------- batch dropdown (20 most recent from the garum inventory tab) ----------
-const OTHER = '__other';
 const prodLabel = b => b.substrate || b.product || '';
 function fillBatches(list){
   for (const b of list) info[bkey(b.batch)] = {label: prodLabel(b)};
@@ -205,21 +176,21 @@ function fillBatches(list){
     o.textContent = b.batch + (prodLabel(b) ? ' — ' + prodLabel(b) : '');
     sel.appendChild(o);
   }
-  const o = document.createElement('option'); o.value = OTHER; o.textContent = 'Other batch…'; sel.appendChild(o);
+  if (!list.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'No batches found'; sel.appendChild(o); }
   const match = list.find(b => cur && bkey(b.batch) === bkey(cur));
-  if (match) { sel.value = match.batch; $('batch').hidden = true; }
-  else if (otherChosen) { sel.value = OTHER; $('batch').hidden = false; }
-  else if (list.length) { sel.value = list[0].batch; $('batch').hidden = true; }
-  else { sel.value = OTHER; $('batch').hidden = false; }
-  if (sel.value !== OTHER) $('batch').value = sel.value;
-  else if (!otherChosen) $('batch').value = '';
-  showNext();
+  sel.value = match ? match.batch : (list.length ? list[0].batch : '');
+  syncBatch();
 }
-$('batchSel').addEventListener('change', () => {
-  const v = $('batchSel').value;
-  if (v === OTHER) { otherChosen = true; $('batch').hidden = false; $('batch').value = ''; $('batch').focus(); showNext(); return; }
-  otherChosen = false; $('batch').hidden = true; $('batch').value = v; store.set(K.batch, v); showNext();
-});
+// The typed batch number wins; otherwise the dropdown choice is used.
+function syncBatch(){
+  const typedB = $('batchManual').value.trim();
+  const before = $('batch').value;
+  $('batch').value = typedB || $('batchSel').value;
+  $('batchSel').disabled = !!typedB;
+  if ($('batch').value !== before || !typedB) showNext();
+}
+$('batchSel').addEventListener('change', () => { store.set(K.batch, $('batchSel').value); syncBatch(); });
+$('batchManual').addEventListener('input', syncBatch);
 function refreshBatches(){
   return api('g_recent').then(list => { if (Array.isArray(list)) { store.set(K.recent, list); fillBatches(list); } });
 }
@@ -232,24 +203,7 @@ const fmtWeight = (w, u) => {
 };
 
 // ---------- recent list ----------
-function renderRecent(){
-  const ul = $('recent'); ul.textContent = '';
-  if (!hist.length) { const li = document.createElement('li'); li.textContent = 'Nothing logged yet.'; ul.appendChild(li); }
-  for (const h of hist.slice(0, 25)) {
-    const li = document.createElement('li');
-    const left = document.createElement('span');
-    const b = document.createElement('b'); b.textContent = h.unitId;
-    left.append(b, document.createTextNode('  · ' + fmtWeight(h.weight, h.unit)));
-    const right = document.createElement('span');
-    if (h.state === 'sent') { right.textContent = 'In sheet' + (h.row ? ' (row ' + h.row + ')' : ''); right.className = 'ok'; }
-    else if (h.state === 'error') { right.textContent = 'Not sent'; right.className = 'bad'; }
-    else { right.textContent = 'Waiting'; right.className = 'warn'; }
-    const sm = document.createElement('small'); sm.textContent = fmtTime(h.ts) + (h.err ? ' — ' + h.err : '');
-    li.append(left, right, sm); ul.appendChild(li);
-  }
-  $('pending').textContent = queue.length ? '(' + queue.length + ' waiting to send)' : '';
-  $('retryBtn').hidden = !queue.length;
-}
+function renderRecent(){ }   // recent list removed
 function updateHist(id, patch){ const h = hist.find(x => x.id === id); if (h) Object.assign(h, patch); store.set(K.hist, hist); }
 
 // ---------- sending to the sheet ----------
@@ -298,8 +252,8 @@ function fitFont(ctx, text, weight, maxW, maxH){
   return size;
 }
 function drawLabel(e){
-  const [wIn, hIn] = $('size').value.split('x').map(Number);
-  const dpi = Number($('dpi').value);
+  const [wIn, hIn] = LABEL_SIZE.split('x').map(Number);
+  const dpi = LABEL_DPI;
   const W = Math.round(wIn * dpi), H = Math.round(hIn * dpi);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
@@ -398,7 +352,6 @@ $('form').addEventListener('submit', async ev => {
   else setStatus('Saved on this phone. It will go to the sheet when the connection is back.', 'warn');
 });
 
-$('retryBtn').addEventListener('click', async () => { await flush(); if (!queue.length) setStatus('All entries are in the sheet.', 'ok'); });
 addEventListener('online', flush);
 setInterval(() => { if (queue.length) flush(); }, 30000);
 
