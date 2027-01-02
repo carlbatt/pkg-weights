@@ -67,9 +67,23 @@ li small{color:var(--mute);grid-column:1/-1}
     <label for="weight">Weight (g)</label>
     <input id="weight" data-pad="dec" placeholder="0">
   </div>
+  <div class="row">
+    <label for="trays">Number of trays</label>
+    <select id="trays"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
+  </div>
   <button class="big" id="go" type="submit">Log batch</button>
   <div id="status" role="status" aria-live="polite"></div>
 </form>
+
+<section id="labelWrap" style="display:none">
+  <h2 style="font-size:15px;color:var(--mute);font-weight:600;margin:22px 0 8px">Tray labels</h2>
+  <div class="card" style="text-align:center">
+    <img id="labelImg" alt="Tray label" style="max-width:100%;border:1px solid var(--line);background:#fff;-webkit-touch-callout:default">
+    <p class="hint" id="labelCount"></p>
+    <button type="button" id="shareBtn" style="min-height:46px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-weight:600">Send to printer again</button>
+    <p class="hint" id="shareHint">If the printer app didn't open: press and hold the label, tap <b>Share</b>, then choose <b>FlashLabel Pro</b> and print one per tray.</p>
+  </div>
+</section>
 
 </main>
 
@@ -88,7 +102,7 @@ function api(action, extra){
     .then(r => r.json())
     .then(j => { if (!j.ok) throw new Error(j.error || 'Sheet error'); return j.data; });
 }
-const K = {lists:'kb.lists', sub:'kb.sub', brand:'kb.brand', strain:'kb.strain', queue:'kb.queue', hist:'kb.hist'};
+const K = {lists:'kb.lists', sub:'kb.sub', brand:'kb.brand', strain:'kb.strain', trays:'kb.trays', queue:'kb.queue', hist:'kb.hist'};
 const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
@@ -139,6 +153,68 @@ function fillAll(){
 $('substrate').addEventListener('change', () => store.set(K.sub, $('substrate').value));
 $('brand').addEventListener('change', () => store.set(K.brand, $('brand').value));
 $('strain').addEventListener('change', () => store.set(K.strain, $('strain').value));
+$('trays').value = String(store.get(K.trays, '1'));
+$('trays').addEventListener('change', () => store.set(K.trays, $('trays').value));
+
+// ---------- tray labels: 2 x 1 in at 300 dpi, one per tray ----------
+const LABEL_W = 600, LABEL_H = 300, DPI = 300;
+const fmtDate = iso => { const [y, m, d] = String(iso).split('-').map(Number); return m + '/' + d + '/' + y; };
+function fitFont(ctx, text, weight, maxW, maxH){
+  let size = Math.floor(maxH);
+  ctx.font = weight + ' ' + size + 'px -apple-system, Helvetica, Arial, sans-serif';
+  const w = ctx.measureText(text).width;
+  if (w > maxW) size = Math.floor(size * maxW / w);
+  ctx.font = weight + ' ' + size + 'px -apple-system, Helvetica, Arial, sans-serif';
+  return size;
+}
+function drawTrayLabel(e){
+  const c = document.createElement('canvas'); c.width = LABEL_W; c.height = LABEL_H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, LABEL_W, LABEL_H);
+  ctx.fillStyle = '#000'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  const pad = Math.round(LABEL_H * 0.06), lpad = pad + Math.round(0.1 * DPI);   // extra 0.1 in on the left
+  const innerW = LABEL_W - lpad - pad, usableH = LABEL_H - pad * 2;
+  const gap = pad * 2, leftW = (innerW - gap) * 0.5, rightW = innerW - gap - leftW;
+  const mainH = usableH * 0.72, dateH = usableH - mainH;
+  const block = (title, text, x, w) => {
+    const th = mainH * 0.22, s1 = fitFont(ctx, title, '600', w, th * 0.92);
+    ctx.fillText(title, x, pad + (th - s1) / 2);
+    const bh = mainH * 0.66, s2 = fitFont(ctx, text, '800', w, bh * 0.92);
+    ctx.fillText(text, x, pad + th + mainH * 0.04 + (bh - s2) / 2);
+  };
+  block('BATCH', String(e.batch), lpad, leftW);
+  block('KOJI STRAIN', String(e.strain), lpad + leftW + gap, rightW);
+  const lw = Math.max(2, Math.round(DPI / 100));
+  ctx.fillRect(lpad + leftW + gap / 2 - lw / 2, pad, lw, mainH * 0.9);
+  const dt = 'Start ' + fmtDate(e.date), s3 = fitFont(ctx, dt, '700', innerW, dateH * 0.9);
+  ctx.fillText(dt, lpad, pad + mainH + (dateH - s3) / 2);
+  return c;
+}
+let labelFiles = [];
+// Built without waiting, so the share sheet can open on the same tap.
+function makeTrayLabels(e){
+  const url = drawTrayLabel(e).toDataURL('image/png');
+  $('labelImg').src = url; $('labelWrap').style.display = 'block';
+  $('labelCount').textContent = e.trays + (e.trays === 1 ? ' label' : ' labels') + ' (one per tray)';
+  labelFiles = [];
+  try {
+    const bin = atob(url.split(',')[1]); const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const safe = String(e.batch).replace(/[^A-Za-z0-9_-]+/g, '_');
+    for (let t = 1; t <= e.trays; t++) labelFiles.push(new File([bytes], 'koji-' + safe + '-tray' + t + '.png', {type: 'image/png'}));
+  } catch (err) {}
+}
+function sendToPrinter(){
+  let files = labelFiles;
+  if (!files.length || !navigator.canShare) { $('shareHint').classList.add('warn'); return; }
+  if (!navigator.canShare({files})) {
+    files = labelFiles.slice(0, 1);   // can't share several at once: send one and set the copies in the print screen
+    if (!navigator.canShare({files})) { $('shareHint').classList.add('warn'); return; }
+    $('labelCount').textContent += ' — set copies to ' + labelFiles.length + ' when printing';
+  }
+  navigator.share({files}).catch(err => { if (err && err.name !== 'AbortError') $('shareHint').classList.add('warn'); });
+}
+$('shareBtn').addEventListener('click', sendToPrinter);
 
 function loadLists(){
   fillAll();
@@ -220,8 +296,11 @@ $('form').addEventListener('submit', async ev => {
     id: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)),
     ts: now.getTime(), batch, substrate, brand, strain, weight,
     date: now.getFullYear() + '-' + p2(now.getMonth() + 1) + '-' + p2(now.getDate()),
-    time: $('time').value
+    time: $('time').value,
+    trays: Number($('trays').value) || 1
   };
+  makeTrayLabels(entry);
+  sendToPrinter();   // straight to the printer app on the same tap
   queue.push(entry); store.set(K.queue, queue);
   hist.unshift(Object.assign({state: 'waiting'}, entry)); hist = hist.slice(0, 100); store.set(K.hist, hist);
   otherChosen = false; $('batch').value = ''; $('batchSel').value = ''; fillBatches();
